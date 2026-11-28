@@ -1,3 +1,9 @@
+## v3.2.7 (Pending Release)
+
+### Changed
+
+- fix(build): list the node.js types in tsconfig, a dependency stopped loading them
+
 ## v3.2.6 (2026-11-19)
 
 ### Changed
