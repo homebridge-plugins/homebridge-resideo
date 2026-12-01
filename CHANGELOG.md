@@ -3,6 +3,7 @@
 ### Changed
 
 - fix(build): list the node.js types in tsconfig, a dependency stopped loading them
+- fix: keep thermostat settings like the fan mode mapping after each status refresh (#949)
 
 ## v3.2.6 (2026-11-19)
 

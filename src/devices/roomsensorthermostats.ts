@@ -407,7 +407,11 @@ export class RoomSensorThermostat extends deviceBase {
       ).data
       this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${device.deviceClass} ${this.accessory.displayName} (refreshStatus) device: ${JSON.stringify(device)}`)
       this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${device.deviceClass} ${this.accessory.displayName} Fetched update for: ${this.device.name} from Resideo API: ${JSON.stringify(this.device.changeableValues)}`)
-      this.device = device
+      // Keep this device's own settings from the config, like the fan mode mapping (#949)
+      this.device = {
+        ...this.device,
+        ...device,
+      }
       this.parseStatus()
       this.updateHomeKitCharacteristics()
     } catch (e: any) {

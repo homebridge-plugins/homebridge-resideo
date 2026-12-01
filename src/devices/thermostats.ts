@@ -549,7 +549,11 @@ export class Thermostats extends deviceBase {
       const device: any = await this.getDeviceStatus()
       const fanStatus: any = await this.getFanStatus()
       const roomPriorityStatus: any = await this.getRoomPriorityStatus()
-      this.device = device
+      // Keep this device's own settings from the config, like the fan mode mapping (#949)
+      this.device = {
+        ...this.device,
+        ...device,
+      }
       this.fanStatus = fanStatus
       this.roomPriorityStatus = roomPriorityStatus
       this.parseStatus()
