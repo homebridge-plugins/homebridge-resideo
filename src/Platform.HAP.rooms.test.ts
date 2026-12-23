@@ -148,3 +148,33 @@ describe('room thermostats in HomeKit', () => {
     ].sort())
   })
 })
+
+describe('room sensors in HomeKit', () => {
+  const hidden = {
+    deviceID: 'LCC-9',
+    thermostat: {
+      roomsensor: { hide_roomsensor: true },
+    },
+  }
+
+  it('are left out when they are hidden in the settings', async () => {
+    expect(await start([hidden])).toEqual([LOUNGE])
+  })
+
+  it('are removed when they are hidden after they were added', async () => {
+    expect(await start([hidden], [BEDROOM, KITCHEN])).toEqual([LOUNGE])
+  })
+
+  it('can be hidden while the rooms are displayed as a thermostat', async () => {
+    const { roomsensor } = hidden.thermostat
+    expect(await start([
+      {
+        deviceID: 'LCC-9',
+        thermostat: {
+          roomsensor,
+          roompriority: { deviceType: 'Thermostat' },
+        },
+      },
+    ])).toEqual([BEDROOM_THERMOSTAT, KITCHEN_THERMOSTAT, LOUNGE])
+  })
+})

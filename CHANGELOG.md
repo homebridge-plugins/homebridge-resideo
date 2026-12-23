@@ -7,6 +7,7 @@
 - fix: start the plugin when a device in the config has no device class
 - feat(matter): show thermostats, leak detectors, valves and room sensors with matter
 - fix: only show room thermostats in homekit when rooms are displayed as a thermostat
+- fix: hide room sensors in homekit when they are hidden in the settings
 
 ## v3.2.7 (2026-12-13)
 
