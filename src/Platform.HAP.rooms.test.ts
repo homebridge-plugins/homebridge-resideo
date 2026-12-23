@@ -4,6 +4,7 @@ import type { ResideoPlatformConfig } from './settings.js'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { RoomSensors } from './devices/roomsensors.js'
 import { ResideoPlatform } from './Platform.HAP.js'
 
 // Which rooms go to HomeKit is what counts here, not what is in the accessories
@@ -54,7 +55,10 @@ const KITCHEN_THERMOSTAT = 'IndoorAirSensor-2-RoomSensorThermostat'
 
 let stop: () => void
 
-afterEach(() => stop())
+afterEach(() => {
+  stop()
+  vi.clearAllMocks()
+})
 
 /** Start with a T9 and a sensor in two rooms, and give what HomeKit then has */
 async function start(devices: Record<string, unknown>[], cached: string[] = []) {
@@ -176,5 +180,46 @@ describe('room sensors in HomeKit', () => {
         },
       },
     ])).toEqual([BEDROOM_THERMOSTAT, KITCHEN_THERMOSTAT, LOUNGE])
+  })
+})
+
+// The Devices tab saves a room sensor by its serial number
+describe('a room sensor with its own entry in the config', () => {
+  it('hides that room, and leaves the other rooms', async () => {
+    const devices = [
+      { deviceID: 'S1', hide_device: true },
+    ]
+    expect(await start(devices)).toEqual([KITCHEN, LOUNGE])
+    stop()
+    expect(await start(devices, [BEDROOM, KITCHEN])).toEqual([KITCHEN, LOUNGE])
+  })
+
+  it('hides the thermostat of that room too', async () => {
+    expect(await start([
+      { deviceID: 'S1', hide_device: true },
+      {
+        deviceID: 'LCC-9',
+        thermostat: {
+          roompriority: { deviceType: 'Thermostat' },
+        },
+      },
+    ])).toEqual([KITCHEN_THERMOSTAT, KITCHEN, LOUNGE])
+  })
+
+  it('uses its settings for that room only, and still asks for the thermostat it belongs to', async () => {
+    await start([
+      { deviceID: 'S1', configDeviceName: 'Bedroom', refreshRate: 300 },
+      { deviceID: 'LCC-9', refreshRate: 60 },
+    ])
+
+    const rooms = vi.mocked(RoomSensors).mock.calls.map(([, , , { deviceID, refreshRate }, sensor]) => [
+      sensor.accessoryAttribute.name,
+      deviceID,
+      refreshRate,
+    ])
+    expect(rooms).toEqual([
+      ['Bedroom', 'LCC-9', 300],
+      ['Kitchen', 'LCC-9', 60],
+    ])
   })
 })

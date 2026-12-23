@@ -714,6 +714,22 @@ describe('room sensors', () => {
       },
     })
   })
+
+  it('hides a room which is hidden by its serial number, as the Devices tab saves it', async () => {
+    const { platform, api } = await start({
+      devices: [t9],
+      options: {
+        devices: [
+          { deviceID: 'S1', hide_device: true },
+        ],
+      },
+      homeKit: ['IndoorAirSensor-S1-RoomSensor'],
+    })
+    await started(platform, 'LCC-9-Thermostat')
+
+    await until(() => expect(api.unregisterPlatformAccessories).toHaveBeenCalledOnce())
+    expect(platform.matterDevices.has('IndoorAirSensor-S1-RoomSensor')).toBe(false)
+  })
 })
 
 describe('moving between HomeKit and Matter', () => {
