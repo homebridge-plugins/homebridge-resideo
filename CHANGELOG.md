@@ -8,6 +8,7 @@
 - feat(matter): show thermostats, leak detectors, valves and room sensors with matter
 - fix: only show room thermostats in homekit when rooms are displayed as a thermostat
 - fix: hide room sensors in homekit when they are hidden in the settings
+- fix: pick the right room when a room thermostat in homekit sets the room priority
 
 ## v3.2.7 (2026-12-13)
 
