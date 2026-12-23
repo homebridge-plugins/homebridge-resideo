@@ -1,3 +1,9 @@
+## v3.2.8 (Pending Release)
+
+### Changed
+
+- fix(matter): always use homekit, since matter mode removed accessories and added none
+
 ## v3.2.7 (2026-12-13)
 
 ### Changed

@@ -53,13 +53,13 @@
             "title": "Prefer Matter",
             "type": "boolean",
             "default": true,
-            "description": "When Matter is available in Homebridge v2.0+, prefer registering devices as Matter accessories. Requires enableMatter to also be true."
+            "description": "This setting does nothing yet. The plugin does not support Matter, so your devices always use HomeKit."
           },
           "enableMatter": {
             "title": "Enable Matter",
             "type": "boolean",
             "default": true,
-            "description": "Allow the plugin to use the Homebridge Matter API (Homebridge v2.0+). Set to false to always use the HAP path."
+            "description": "This setting does nothing yet. The plugin does not support Matter, so your devices always use HomeKit."
           },
           "devices": {
             "type": "array",
