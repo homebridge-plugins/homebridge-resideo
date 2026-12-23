@@ -106,8 +106,8 @@ export class ResideoMatterPlatform extends ResideoPlatform {
     await this.show({
       name: `${name} Thermostat`,
       key,
-      // The HomeKit one uses the sensor's number, which two thermostats can share
-      homeKitKey: `${type}-${sensor.accessoryId}-RoomSensorThermostat`,
+      // One from an older version can still have another key
+      homeKitKey: this.roomThermostatKey(device, sensor),
       shown: await this.registerDevice(device) && device.thermostat?.roompriority?.deviceType === 'Thermostat',
       build: async () => new MatterThermostat(this, location, device, {
         ...await this.describeRoom(sensor, key, ' Thermostat'),

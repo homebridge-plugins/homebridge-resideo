@@ -643,8 +643,28 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
     }
   }
 
+  /**
+   * What the UUID of a room thermostat in HomeKit is made from. It was the number
+   * of the sensor, which the sensors of two thermostats can share. A room which
+   * is in HomeKit with that one keeps it, or it would have to be set up again.
+   */
+  protected roomThermostatKey(device: resideoDevice & devicesConfig, { accessoryId, accessoryAttribute: { type, serialNumber } }: sensorAccessory): string {
+    const oldKey = `${type}-${accessoryId}-RoomSensorThermostat`
+    const oldUuid = this.api.hap.uuid.generate(oldKey)
+    const old = this.accessories.find(accessory => accessory.UUID === oldUuid)
+    // Homebridge does not cache external accessories, so any of them can be in
+    // HomeKit already. Old versions did not store the serial number
+    const keepsOldKey = old
+      ? String(old.context.deviceID ?? serialNumber) === String(serialNumber)
+      : device.external
+    return keepsOldKey
+      ? oldKey
+      : `${type}-${serialNumber}-RoomSensorThermostat`
+  }
+
   protected async createRoomSensorThermostat(location: location, device: resideoDevice & devicesConfig, group: T9groups, sensorAccessory: sensorAccessory) {
-    const uuid = this.api.hap.uuid.generate(`${sensorAccessory.accessoryAttribute.type}-${sensorAccessory.accessoryId}-RoomSensorThermostat`)
+    const key = this.roomThermostatKey(device, sensorAccessory)
+    const uuid = this.api.hap.uuid.generate(key)
     const existingAccessory = this.accessories.find(accessory => accessory.UUID === uuid)
     const shown = await this.registerDevice(device) && device.thermostat?.roompriority?.deviceType === 'Thermostat'
 
@@ -659,7 +679,7 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
         this.roomsensorFirmwareExistingAccessory(existingAccessory, sensorAccessory)
         this.api.updatePlatformAccessories([existingAccessory])
         existingAccessory.control = new RoomSensorThermostat(this, existingAccessory, location, device, sensorAccessory, group)
-        this.debugLog(`${sensorAccessory.accessoryAttribute.type} Thermostat uuid: ${sensorAccessory.accessoryAttribute.type}-${sensorAccessory.accessoryId}-RoomSensorThermostat, (${existingAccessory.UUID})`)
+        this.debugLog(`${sensorAccessory.accessoryAttribute.type} Thermostat uuid: ${key}, (${existingAccessory.UUID})`)
       } else {
         this.unregisterPlatformAccessories(existingAccessory)
       }
@@ -676,7 +696,7 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
       accessory.context.model = sensorAccessory.accessoryAttribute.model
       this.roomsensorFirmwareNewAccessory(accessory, sensorAccessory)
       accessory.control = new RoomSensorThermostat(this, accessory, location, device, sensorAccessory, group)
-      this.debugLog(`${sensorAccessory.accessoryAttribute.type} Thermostat uuid: ${sensorAccessory.accessoryAttribute.name}-${sensorAccessory.accessoryAttribute.type}-${sensorAccessory.accessoryId}-RoomSensorThermostat, (${accessory.UUID})`)
+      this.debugLog(`${sensorAccessory.accessoryAttribute.type} Thermostat uuid: ${key}, (${accessory.UUID})`)
       this.externalOrPlatform(device, accessory)
       this.accessories.push(accessory)
     } else {
