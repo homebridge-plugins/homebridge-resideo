@@ -3,6 +3,7 @@
 ### Changed
 
 - chore(deps): dependency updates
+- fix(matter): always use homekit, since matter mode removed accessories and added none
 
 ## v3.2.7 (2026-12-13)
 

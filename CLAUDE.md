@@ -23,9 +23,9 @@ Homebridge dynamic platform plugin (`platform: "Resideo"`, package `@homebridge-
 
 OAuth2 against `api.honeywell.com` using the user's own developer-portal app (consumer key/secret). The custom plugin UI handles the initial account-link flow (authorize → callback → tokens written to config). At runtime the platform refreshes the access token (`refreshAccessToken`) before polling. HTTP goes through `src/http-client.ts` (`NativeHttpClient`, native Node http/https — no undici).
 
-### HAP/Matter platform selection
+### No Matter support
 
-`src/index.ts` registers a runtime proxy that picks `ResideoMatterPlatform` (`src/Platform.Matter.ts`, extends the HAP platform) when Homebridge reports Matter available+enabled (config-gated), otherwise `ResideoPlatform` (`src/Platform.HAP.ts`). Matter API calls must stay optional-chained.
+`src/index.ts` always registers `ResideoPlatform` (`src/Platform.HAP.ts`), also when the bridge has Matter on. There is no Matter mapping for any Resideo device. The `preferMatter` and `enableMatter` settings do nothing.
 
 ### Device discovery and classes (`src/devices/`)
 

@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
-import { createPlatformProxy, toCelsius, toCelsiusWithOverride } from './utils.js'
+import { toCelsius, toCelsiusWithOverride } from './utils.js'
 
 describe('toCelsius', () => {
   it('should return the same value if the unit is 0 (Celsius)', () => {
@@ -45,80 +45,5 @@ describe('toCelsiusWithOverride', () => {
       expect(toCelsiusWithOverride(value, unit, 'auto')).toBe(toCelsiusWithOverride(value, unit))
       expect(toCelsiusWithOverride(value, unit, '')).toBe(toCelsiusWithOverride(value, unit))
     }
-  })
-})
-
-describe('createPlatformProxy', () => {
-  it('should instantiate HAPPlatform when Matter is not available', () => {
-    const HAPPlatform = vi.fn()
-    const MatterPlatform = vi.fn()
-
-    const api = {
-      isMatterAvailable: vi.fn().mockReturnValue(false),
-      isMatterEnabled: vi.fn().mockReturnValue(false),
-    }
-    const Proxy = createPlatformProxy(HAPPlatform, MatterPlatform)
-    // eslint-disable-next-line no-new
-    new Proxy({}, {}, api)
-
-    expect(HAPPlatform).toHaveBeenCalledTimes(1)
-    expect(MatterPlatform).not.toHaveBeenCalled()
-  })
-
-  it('should instantiate MatterPlatform when Matter is available and enabled', () => {
-    const HAPPlatform = vi.fn()
-    const MatterPlatform = vi.fn()
-
-    const api = {
-      isMatterAvailable: vi.fn().mockReturnValue(true),
-      isMatterEnabled: vi.fn().mockReturnValue(true),
-    }
-    const config = {
-      options: { preferMatter: true, enableMatter: true },
-    }
-    const Proxy = createPlatformProxy(HAPPlatform, MatterPlatform)
-    // eslint-disable-next-line no-new
-    new Proxy({}, config, api)
-
-    expect(MatterPlatform).toHaveBeenCalledTimes(1)
-    expect(HAPPlatform).not.toHaveBeenCalled()
-  })
-
-  it('should fall back to HAPPlatform when enableMatter is false', () => {
-    const HAPPlatform = vi.fn()
-    const MatterPlatform = vi.fn()
-
-    const api = {
-      isMatterAvailable: vi.fn().mockReturnValue(true),
-      isMatterEnabled: vi.fn().mockReturnValue(true),
-    }
-    const config = {
-      options: { preferMatter: true, enableMatter: false },
-    }
-    const Proxy = createPlatformProxy(HAPPlatform, MatterPlatform)
-    // eslint-disable-next-line no-new
-    new Proxy({}, config, api)
-
-    expect(HAPPlatform).toHaveBeenCalledTimes(1)
-    expect(MatterPlatform).not.toHaveBeenCalled()
-  })
-
-  it('should fall back to HAPPlatform when preferMatter is false', () => {
-    const HAPPlatform = vi.fn()
-    const MatterPlatform = vi.fn()
-
-    const api = {
-      isMatterAvailable: vi.fn().mockReturnValue(true),
-      isMatterEnabled: vi.fn().mockReturnValue(true),
-    }
-    const config = {
-      options: { preferMatter: false, enableMatter: true },
-    }
-    const Proxy = createPlatformProxy(HAPPlatform, MatterPlatform)
-    // eslint-disable-next-line no-new
-    new Proxy({}, config, api)
-
-    expect(HAPPlatform).toHaveBeenCalledTimes(1)
-    expect(MatterPlatform).not.toHaveBeenCalled()
   })
 })

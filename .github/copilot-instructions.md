@@ -14,7 +14,7 @@ Guidance for AI coding agents working in this repository. The fuller version of 
 - Homebridge dynamic platform plugin bridging Resideo (Honeywell Home) devices into HomeKit via the Honeywell cloud API.
 - OAuth2 with the user's own developer-portal app; the custom plugin UI handles account linking; the platform refreshes tokens at runtime (`refreshAccessToken`).
 - HTTP goes through `src/http-client.ts` (`NativeHttpClient`, native Node http/https — no undici).
-- `src/index.ts` registers a runtime HAP/Matter proxy; keep `api.matter?.…` calls optional-chained.
+- `src/index.ts` always registers the HAP platform (`src/Platform.HAP.ts`); there is no Matter support, and the `preferMatter` / `enableMatter` settings do nothing.
 - Device classes in `src/devices/` extend `deviceBase` and are stored as `accessory.control`: `Thermostats`, `RoomSensors`/`RoomSensorThermostat` (T9 groups), `LeakSensor`, `Valve` (`ShutoffValve`).
 - Devices can be published as external accessories (per-device `external` config) — never pass external accessories to `api.updatePlatformAccessories`.
 - Use the platform's leveled log helpers (`infoLog`, `debugLog`, …) so user logging settings are respected.
