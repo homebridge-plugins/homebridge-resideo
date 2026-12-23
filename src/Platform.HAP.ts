@@ -422,12 +422,47 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
               if (sensorAccessory.accessoryAttribute.model === '0') {
                 sensorAccessory.accessoryAttribute.model = '4352'
               }
-              this.createRoomSensors(location, device, group, sensorAccessory)
-              this.createRoomSensorThermostat(location, device, group, sensorAccessory)
+              const roomDevice = this.withRoomSettings(device, sensorAccessory)
+              this.createRoomSensors(location, roomDevice, group, sensorAccessory)
+              this.createRoomSensorThermostat(location, roomDevice, group, sensorAccessory)
             }
           }
         }
       }
+    }
+  }
+
+  /**
+   * The thermostat with the settings of one of its rooms. The Devices tab saves
+   * a room sensor by its serial number, as it has no device ID of its own.
+   */
+  private withRoomSettings(device: resideoDevice & devicesConfig, sensorAccessory: sensorAccessory): resideoDevice & devicesConfig {
+    const serialNumber = String(sensorAccessory.accessoryAttribute.serialNumber).trim()
+    const room = this.config.options?.devices?.find(entry => String(entry.deviceID).trim() === serialNumber)
+    if (!room) {
+      return device
+    }
+    const { hide_device, external, logging, refreshRate, pushRate, retry, maxRetries, delayBetweenRetries } = room
+    const own = Object.entries({
+      external,
+      logging,
+      refreshRate,
+      pushRate,
+      retry,
+      maxRetries,
+      delayBetweenRetries,
+    })
+      .filter(([, value]) => value !== undefined)
+    return {
+      ...device,
+      ...Object.fromEntries(own),
+      ...(hide_device && {
+        thermostat: {
+          ...device.thermostat,
+          roomsensor: { ...device.thermostat?.roomsensor, hide_roomsensor: true },
+          roompriority: { ...device.thermostat?.roompriority, deviceType: undefined },
+        },
+      }),
     }
   }
 
