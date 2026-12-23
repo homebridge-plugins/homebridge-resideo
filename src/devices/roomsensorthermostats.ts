@@ -529,8 +529,8 @@ export class RoomSensorThermostat extends deviceBase {
       return
     }
     this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} Room Priority,
-     Current Room: ${JSON.stringify(this.roomPriorityStatus.currentPriority.selectedRooms)}, Changing Room: [${this.sensorAccessory?.accessoryId}]`)
-    if (`[${this.sensorAccessory?.accessoryId}]` !== `[${this.roomPriorityStatus.currentPriority.selectedRooms}]`) {
+     Current Room: ${JSON.stringify(this.roomPriorityStatus.currentPriority.selectedRooms)}, Changing Room: [${this.sensorAccessory?.roomId}]`)
+    if (`[${this.sensorAccessory?.roomId}]` !== `[${this.roomPriorityStatus.currentPriority.selectedRooms}]`) {
       const payload = {
         currentPriority: {
           priorityType: this.device.thermostat?.roompriority?.priorityType,
@@ -538,7 +538,7 @@ export class RoomSensorThermostat extends deviceBase {
       } as any
 
       if (this.device.thermostat?.roompriority?.priorityType === 'PickARoom') {
-        payload.currentPriority.selectedRooms = [this.sensorAccessory?.accessoryId]
+        payload.currentPriority.selectedRooms = [this.sensorAccessory?.roomId]
       }
 
       /**

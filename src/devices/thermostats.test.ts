@@ -113,3 +113,57 @@ describe('a room sensor thermostat refreshing its status (#949)', () => {
     expect(sensor.apiError).not.toHaveBeenCalled()
   })
 })
+
+describe('a room sensor thermostat making the thermostat follow its room', () => {
+  /** The bedroom, with sensor 1 in room 5, while the thermostat follows these rooms */
+  function bedroom(selectedRooms: number[]) {
+    const put = vi.fn().mockResolvedValue({ data: {} })
+    const sensor = Object.create(RoomSensorThermostat.prototype) as RoomSensorThermostat & Record<string, any>
+    Object.assign(sensor, {
+      accessory: { displayName: 'Bedroom' },
+      device: {
+        deviceID: 'LCC-9',
+        thermostat: {
+          roompriority: { deviceType: 'Thermostat', priorityType: 'PickARoom' },
+        },
+      },
+      location: { locationID: 1 },
+      platform: {
+        httpClient: { put },
+      },
+      roomPriorityStatus: {
+        currentPriority: { selectedRooms },
+      },
+      sensorAccessory: {
+        accessoryId: 1,
+        roomId: 5,
+        accessoryAttribute: { type: 'IndoorAirSensor', name: 'Bedroom' },
+      },
+      refreshSensorStatus: vi.fn(),
+      successLog: vi.fn(),
+      debugLog: vi.fn(),
+    })
+    return { sensor, put }
+  }
+
+  it('sends the room id, not the number of the sensor in it', async () => {
+    const { sensor, put } = bedroom([1])
+
+    await sensor.pushRoomChanges()
+
+    expect(put).toHaveBeenCalledWith(expect.stringContaining('/thermostats/LCC-9/priority'), {
+      currentPriority: {
+        priorityType: 'PickARoom',
+        selectedRooms: [5],
+      },
+    }, expect.anything())
+  })
+
+  it('sends nothing when the thermostat already follows the room', async () => {
+    const { sensor, put } = bedroom([5])
+
+    await sensor.pushRoomChanges()
+
+    expect(put).not.toHaveBeenCalled()
+  })
+})
