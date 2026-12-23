@@ -4,6 +4,7 @@
 
 - chore(deps): dependency updates
 - fix(matter): always use homekit, since matter mode removed accessories and added none
+- fix: start the plugin when a device in the config has no device class
 
 ## v3.2.7 (2026-12-13)
 
