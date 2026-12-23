@@ -167,3 +167,88 @@ describe('a room sensor thermostat making the thermostat follow its room', () =>
     expect(put).not.toHaveBeenCalled()
   })
 })
+
+describe('a room sensor thermostat refreshing its room', () => {
+  const sensorIn = (roomId: number, accessoryId: number, indoorTemperature: number, indoorHumidity: number) => ({
+    roomId,
+    accessoryId,
+    accessoryAttribute: { type: 'IndoorAirSensor' },
+    accessoryValue: { indoorTemperature, indoorHumidity },
+  })
+
+  /** The bedroom at 68 degrees Fahrenheit, while Resideo now gives these sensors */
+  function bedroom(sensors: ReturnType<typeof sensorIn>[]) {
+    // As the platform gives them: by room, and then by the number of the sensor
+    const rooms: any[] = []
+    for (const sensor of sensors) {
+      rooms[sensor.roomId] ??= []
+      rooms[sensor.roomId][sensor.accessoryId] = sensor
+    }
+    const tstat = Object.create(RoomSensorThermostat.prototype) as RoomSensorThermostat & Record<string, any>
+    Object.assign(tstat, {
+      accessory: { displayName: 'Bedroom' },
+      device: {
+        deviceID: 'LCC-9',
+        deviceModel: 'T9-T10',
+        groups: [
+          { id: 0 },
+        ],
+        thermostat: {
+          roompriority: { deviceType: 'Thermostat' },
+        },
+        changeableValues: { mode: 'Heat', heatSetpoint: 68, coolSetpoint: 76 },
+        operationStatus: { mode: 'Heat' },
+      },
+      group: { id: 0 },
+      location: { locationID: 1 },
+      platform: {
+        config: {},
+        getCurrentSensorData: vi.fn().mockResolvedValue(rooms),
+      },
+      sensorAccessory: sensorIn(5, 1, 68, 40),
+      Thermostat: { CurrentTemperature: 20, TargetTemperature: 25 },
+      HumiditySensor: { CurrentRelativeHumidity: 40 },
+      updateHomeKitCharacteristics: vi.fn(),
+      debugLog: vi.fn(),
+      resideoAPIError: vi.fn(),
+      apiError: vi.fn(),
+    })
+    return tstat
+  }
+
+  it('shows the new temperature and humidity of its own room', async () => {
+    const tstat = bedroom([
+      sensorIn(5, 1, 77, 55),
+      sensorIn(6, 2, 50, 90),
+    ])
+
+    await tstat.refreshSensorStatus()
+
+    expect(tstat.Thermostat.CurrentTemperature).toBe(25)
+    expect(tstat.HumiditySensor.CurrentRelativeHumidity).toBe(55)
+    expect(tstat.updateHomeKitCharacteristics).toHaveBeenCalled()
+    expect(tstat.apiError).not.toHaveBeenCalled()
+  })
+
+  it('leaves a target temperature alone which is still on its way to Resideo', async () => {
+    const tstat = bedroom([
+      sensorIn(5, 1, 77, 55),
+    ])
+
+    await tstat.refreshSensorStatus()
+
+    expect(tstat.Thermostat.CurrentTemperature).toBe(25)
+    expect(tstat.Thermostat.TargetTemperature).toBe(25)
+  })
+
+  it('keeps the last temperature when the room is missing from the list', async () => {
+    const tstat = bedroom([
+      sensorIn(6, 2, 50, 90),
+    ])
+
+    await tstat.refreshSensorStatus()
+
+    expect(tstat.Thermostat.CurrentTemperature).toBe(20)
+    expect(tstat.apiError).not.toHaveBeenCalled()
+  })
+})

@@ -11,6 +11,7 @@
 - fix: pick the right room when a room thermostat in homekit sets the room priority
 - fix: use the config entry of a room sensor, so it can be hidden from the devices tab
 - fix: give room thermostats of two thermostats their own id in homekit
+- fix: keep the room temperature and humidity of room thermostats in homekit up to date
 
 ## v3.2.7 (2026-12-13)
 

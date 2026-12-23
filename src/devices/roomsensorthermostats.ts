@@ -338,21 +338,7 @@ export class RoomSensorThermostat extends deviceBase {
       this.Thermostat.TemperatureDisplayUnits = this.hap.Characteristic.TemperatureDisplayUnits.CELSIUS
     }
 
-    // Parse the Sensor Accessory status
-    if (this.sensorAccessory) {
-      const accessoryValue = this.sensorAccessory.accessoryValue as accessoryValue
-        ?? { indoorTemperature: 20, indoorHumidity: 50 }
-
-      this.Thermostat.CurrentTemperature = toCelsiusWithOverride(accessoryValue.indoorTemperature, 1, this.platform.config.options?.convertUnits)
-      this.debugLog(`${this.sensorAccessory.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} CurrentTemperature: ${this.Thermostat.CurrentTemperature}`)
-
-      if (!this.device.thermostat?.hide_humidity && accessoryValue.indoorHumidity) {
-        if (this.HumiditySensor) {
-          this.HumiditySensor!.CurrentRelativeHumidity = accessoryValue.indoorHumidity
-          this.debugLog(`${this.sensorAccessory.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} CurrentRelativeHumidity: ${this.HumiditySensor.CurrentRelativeHumidity}`)
-        }
-      }
-    }
+    this.parseSensorStatus()
 
     // Parse the Thermostat status
     if (this.device.changeableValues!.heatSetpoint > 0) {
@@ -389,6 +375,26 @@ export class RoomSensorThermostat extends deviceBase {
     } else {
       if (this.device.changeableValues!.coolSetpoint > 0) {
         this.Thermostat.TargetTemperature = toCelsiusWithOverride(this.device.changeableValues!.coolSetpoint, Number(this.Thermostat.TemperatureDisplayUnits), this.platform.config.options?.convertUnits)
+      }
+    }
+  }
+
+  /**
+   * Parse the temperature and humidity of the room
+   */
+  private parseSensorStatus(): void {
+    if (this.sensorAccessory) {
+      const accessoryValue = this.sensorAccessory.accessoryValue as accessoryValue
+        ?? { indoorTemperature: 20, indoorHumidity: 50 }
+
+      this.Thermostat.CurrentTemperature = toCelsiusWithOverride(accessoryValue.indoorTemperature, 1, this.platform.config.options?.convertUnits)
+      this.debugLog(`${this.sensorAccessory.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} CurrentTemperature: ${this.Thermostat.CurrentTemperature}`)
+
+      if (!this.device.thermostat?.hide_humidity && accessoryValue.indoorHumidity) {
+        if (this.HumiditySensor) {
+          this.HumiditySensor!.CurrentRelativeHumidity = accessoryValue.indoorHumidity
+          this.debugLog(`${this.sensorAccessory.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} CurrentRelativeHumidity: ${this.HumiditySensor.CurrentRelativeHumidity}`)
+        }
       }
     }
   }
@@ -431,43 +437,16 @@ export class RoomSensorThermostat extends deviceBase {
   }
 
   /**
-   * Asks the Resideo Home API for the latest device information
+   * Asks the Resideo Home API for the latest temperature and humidity of the room
    */
   async refreshSensorStatus(): Promise<void> {
     try {
-      if (this.device.thermostat?.roompriority?.deviceType === 'Thermostat') {
-        if (typeof this.device.deviceID === 'string' && this.device.deviceID.startsWith('LCC')) {
-          if (this.device.deviceModel.startsWith('T9')) {
-            if (this.device.groups) {
-              const groups = this.device.groups
-              for (const group of groups) {
-                const roomsensors = await this.platform.getCurrentSensorData(this.location, this.device, group)
-                if (roomsensors.rooms) {
-                  const rooms = roomsensors.rooms
-                  this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} roomsensors: ${JSON.stringify(roomsensors)}`)
-                  for (const accessories of rooms) {
-                    if (accessories) {
-                      this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} accessories: ${JSON.stringify(accessories)}`)
-                      for (const sensorAccessory of accessories.accessories) {
-                        if (sensorAccessory.accessoryAttribute) {
-                          if (sensorAccessory.accessoryAttribute.type) {
-                            if (sensorAccessory.accessoryAttribute.type.startsWith('IndoorAirSensor')) {
-                              this.sensorAccessory = sensorAccessory
-                              this.parseStatus()
-                              this.debugLog(`${sensorAccessory.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} accessoryAttribute: ${JSON.stringify(this.sensorAccessory?.accessoryAttribute)}`)
-                              this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} Name: ${this.sensorAccessory?.accessoryAttribute.name}, Software Version: ${this.sensorAccessory?.accessoryAttribute.softwareRevision}`)
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
+      const rooms = await this.platform.getCurrentSensorData(this.location, this.device, this.group)
+      const { roomId, accessoryId } = this.sensorAccessory!
+      this.sensorAccessory = rooms[roomId]?.[accessoryId] ?? this.sensorAccessory
+      // Only the room: the mode and target temperatures can have a change which
+      // is still on its way to Resideo
+      this.parseSensorStatus()
       this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshSensorStatus'
