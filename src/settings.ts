@@ -52,7 +52,7 @@ export interface credentials {
 }
 
 export interface options {
-  // Neither Matter setting does anything yet, devices always use HomeKit
+  // Both must be on (the default) for devices to use Matter
   preferMatter?: boolean
   enableMatter?: boolean
   allowInvalidCharacters?: boolean

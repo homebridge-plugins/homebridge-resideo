@@ -8,7 +8,7 @@ import type { Subscription } from 'rxjs'
 import type { ResideoPlatform } from '../Platform.HAP.js'
 import type { devicesConfig, location, resideoDevice, ResideoPlatformConfig, sensorAccessory, T9groups } from '../settings.js'
 
-import { MAX_TIMER_MS, safeTimerMs } from '../utils.js'
+import { formatFirmwareVersion, MAX_TIMER_MS, safeTimerMs } from '../utils.js'
 
 // Devices keep their controlling class instance on the accessory itself,
 // the same pattern as the other plugins in this org
@@ -187,16 +187,7 @@ export abstract class deviceBase {
     }
     // FirmwareRevision
     const deviceFirmwareVersion = device.firmware ?? sensorAccessory?.accessoryAttribute.softwareRevision ?? device.firmwareVersion ?? device.thermostatVersion ?? this.platform.version ?? '0.0.0'
-    const version = deviceFirmwareVersion.toString()
-    this.debugLog(`Firmware Version: ${version.replace(/^V|-.*$/g, '')}`)
-    if (version?.includes('.') === false) {
-      const replace = version?.replace(/^V|-.*$/g, '')
-      const match = replace?.match(/./g)
-      const validVersion = match?.join('.')
-      this.deviceFirmwareVersion = validVersion ?? '0.0.0'
-    } else {
-      this.deviceFirmwareVersion = version.replace(/^V|-.*$/g, '') ?? '0.0.0'
-    }
+    this.deviceFirmwareVersion = formatFirmwareVersion(deviceFirmwareVersion)
     accessory
       .getService(this.hap.Service.AccessoryInformation)!
       .setCharacteristic(this.hap.Characteristic.HardwareRevision, this.deviceFirmwareVersion)

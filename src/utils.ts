@@ -2,7 +2,44 @@
  *
  * util.ts: homebridge-resideo platform class.
  */
-import type { ConvertUnitsOption } from './settings.js'
+import type { API, Logging, PlatformPluginConstructor } from 'homebridge'
+
+import type { ConvertUnitsOption, ResideoPlatformConfig } from './settings.js'
+
+/** Older versions send a plugin's own fan and thermostat updates back to it as commands */
+const MATTER_HOMEBRIDGE_VERSION = '2.5.1'
+
+type PlatformClass = new (log: Logging, config: ResideoPlatformConfig, api: API) => InstanceType<PlatformPluginConstructor>
+
+/**
+ * Whether the devices are shown with Matter: when it is on for this bridge, and
+ * not turned off in the settings
+ */
+export function usesMatter(log: Logging, config: ResideoPlatformConfig, api: API): boolean {
+  const { preferMatter = true, enableMatter = true } = config?.options ?? {}
+  if (!preferMatter || !enableMatter || !api.isMatterEnabled?.()) {
+    return false
+  }
+  if (!api.versionGreaterOrEqual(MATTER_HOMEBRIDGE_VERSION)) {
+    log.warn(`Matter needs Homebridge v${MATTER_HOMEBRIDGE_VERSION} or later, so your devices use HomeKit until you update`)
+    return false
+  }
+  return true
+}
+
+/**
+ * The platform to register. Which of the two it is depends on the config, which
+ * Homebridge only gives when it creates the platform.
+ */
+export function choosePlatform(HomeKitPlatform: PlatformClass, MatterPlatform: PlatformClass): PlatformPluginConstructor {
+  return class {
+    constructor(log: Logging, config: ResideoPlatformConfig, api: API) {
+      return usesMatter(log, config, api)
+        ? new MatterPlatform(log, config, api)
+        : new HomeKitPlatform(log, config, api)
+    }
+  } as unknown as PlatformPluginConstructor
+}
 
 /**
  * Converts the value to celsius if the temperature units are in Fahrenheit
@@ -37,6 +74,28 @@ export function toFahrenheit(value: number, unit: number): number {
   }
 
   return Math.round((value * 9) / 5 + 32)
+}
+
+/**
+ * A temperature as Matter wants it, in hundredths of a degree Celsius. Not
+ * rounded to half degrees like the HomeKit one, as that can bring the heating
+ * and cooling temperatures closer together than Matter allows.
+ */
+export function toMatterTemperature(value: number, unit: number, convertUnits?: ConvertUnitsOption): number {
+  const isFahrenheit = convertUnits === 'fahrenheit' || (convertUnits !== 'celsius' && unit !== 0)
+  return Math.round((isFahrenheit
+    ? (value - 32) * 5 / 9
+    : value) * 100)
+}
+
+/**
+ * A firmware version HomeKit and Matter accept, like 1.2.3 for V1.2.3-beta or 123
+ */
+export function formatFirmwareVersion(version: string | number | undefined): string {
+  const cleaned = String(version ?? '0.0.0').replace(/^V|-.*$/g, '')
+  return (cleaned.includes('.')
+    ? cleaned
+    : cleaned.split('').join('.')) || '0.0.0'
 }
 
 // Map HomeKit Modes to Resideo Modes
