@@ -164,6 +164,8 @@ interface StartOptions {
   devices?: Record<string, any>[]
   options?: Record<string, unknown>
   homeKit?: string[]
+  /** The serial numbers Homebridge has stored with the HomeKit accessories */
+  owners?: Record<string, string>
   matterCache?: string[]
   version?: boolean
   matterOn?: boolean
@@ -171,7 +173,7 @@ interface StartOptions {
 }
 
 /** Start the plugin with these devices in the Resideo account */
-async function start({ devices = [], options = {}, homeKit = [], matterCache = [], version = true, matterOn = true, refuse = () => false }: StartOptions) {
+async function start({ devices = [], options = {}, homeKit = [], owners = {}, matterCache = [], version = true, matterOn = true, refuse = () => false }: StartOptions) {
   const manager = new AccessoryManager()
   const listeners: Record<string, (() => Promise<void> | void)[]> = {}
   const uuid = {
@@ -272,7 +274,11 @@ async function start({ devices = [], options = {}, homeKit = [], matterCache = [
   })
 
   for (const id of homeKit) {
-    platform.configureAccessory({ UUID: id, displayName: id, context: {} } as unknown as PlatformAccessory)
+    platform.configureAccessory({
+      UUID: id,
+      displayName: id,
+      context: { deviceID: owners[id] },
+    } as unknown as PlatformAccessory)
   }
   for (const id of matterCache) {
     platform.configureMatterAccessory({ UUID: id, displayName: id } as MatterAccessory)
@@ -713,6 +719,31 @@ describe('room sensors', () => {
         selectedRooms: [5],
       },
     })
+  })
+
+  it.each([
+    { homeKit: 'IndoorAirSensor-1-RoomSensorThermostat', owner: 'S1', removed: 1 },
+    { homeKit: 'IndoorAirSensor-S1-RoomSensorThermostat', owner: 'S1', removed: 1 },
+    { homeKit: 'IndoorAirSensor-1-RoomSensorThermostat', owner: 'S2', removed: 0 },
+  ])('takes $removed room thermostat of sensor $owner with ID $homeKit out of HomeKit', async ({ homeKit, owner, removed }) => {
+    const { platform, api } = await start({
+      devices: [t9],
+      options: {
+        devices: [
+          {
+            deviceID: 'LCC-9',
+            thermostat: {
+              roompriority: { deviceType: 'Thermostat' },
+            },
+          },
+        ],
+      },
+      homeKit: [homeKit],
+      owners: { [homeKit]: owner },
+    })
+    await started(platform, 'IndoorAirSensor-S1-RoomSensorThermostat')
+
+    expect(api.unregisterPlatformAccessories).toHaveBeenCalledTimes(removed)
   })
 
   it('hides a room which is hidden by its serial number, as the Devices tab saves it', async () => {
