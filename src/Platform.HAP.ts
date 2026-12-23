@@ -610,9 +610,10 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
   protected async createRoomSensorThermostat(location: location, device: resideoDevice & devicesConfig, group: T9groups, sensorAccessory: sensorAccessory) {
     const uuid = this.api.hap.uuid.generate(`${sensorAccessory.accessoryAttribute.type}-${sensorAccessory.accessoryId}-RoomSensorThermostat`)
     const existingAccessory = this.accessories.find(accessory => accessory.UUID === uuid)
+    const shown = await this.registerDevice(device) && device.thermostat?.roompriority?.deviceType === 'Thermostat'
 
     if (existingAccessory) {
-      if (await this.registerDevice(device)) {
+      if (shown) {
         this.infoLog(`Restoring existing accessory from cache: ${existingAccessory.displayName} Serial Number: ${sensorAccessory.accessoryAttribute.serialNumber}`)
         existingAccessory.displayName = device.configDeviceName
           ? await this.validateAndCleanDisplayName(device.configDeviceName, 'configDeviceName', device.userDefinedDeviceName)
@@ -626,7 +627,7 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
       } else {
         this.unregisterPlatformAccessories(existingAccessory)
       }
-    } else if (await this.registerDevice(device)) {
+    } else if (shown) {
       if (!device.external) {
         this.infoLog(`Adding new accessory: ${sensorAccessory.accessoryAttribute.name} ${sensorAccessory.accessoryAttribute.type} Serial Number: ${sensorAccessory.accessoryAttribute.serialNumber}`)
       }

@@ -6,6 +6,7 @@
 - fix(matter): always use homekit, since matter mode removed accessories and added none
 - fix: start the plugin when a device in the config has no device class
 - feat(matter): show thermostats, leak detectors, valves and room sensors with matter
+- fix: only show room thermostats in homekit when rooms are displayed as a thermostat
 
 ## v3.2.7 (2026-12-13)
 
