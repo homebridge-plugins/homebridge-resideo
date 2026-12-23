@@ -325,7 +325,14 @@
             const devices = getDevicesArray(config, true)
             // configDeviceName is included so the entry is identifiable in the
             // config editor; it matches the current name so nothing is renamed
-            devices.push({ deviceID: acc.context.deviceID, configDeviceName: acc.displayName })
+            const entry = { deviceID: acc.context.deviceID, configDeviceName: acc.displayName }
+            // The settings form only shows a device's own settings once it knows
+            // the class. Room sensors are not devices of their own and have none
+            const deviceClass = acc.context.device?.deviceClass
+            if (deviceClass) {
+               entry.deviceClass = deviceClass
+            }
+            devices.push(entry)
          }
 
          document.getElementById('deviceConfigBtn').addEventListener('click', async () => {
@@ -360,9 +367,9 @@
                      return
                   }
                   const entry = config.options.devices[found.index]
-                  const extraKeys = Object.keys(entry).filter(k => !['deviceID', 'configDeviceName'].includes(k))
+                  const extraKeys = Object.keys(entry).filter(k => !['deviceID', 'configDeviceName', 'deviceClass'].includes(k))
                   if (extraKeys.length > 0 && btn.dataset.confirm !== 'yes') {
-                     // The entry has settings beyond id and name which would be
+                     // The entry has settings beyond those the picker adds, which would be
                      // lost, so ask for a second click within five seconds
                      btn.dataset.confirm = 'yes'
                      btn.classList.remove('btn-primary')

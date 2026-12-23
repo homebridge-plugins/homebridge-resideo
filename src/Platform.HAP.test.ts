@@ -1,6 +1,6 @@
 import type { API, Logging } from 'homebridge'
 
-import type { ResideoPlatformConfig } from './settings.js'
+import type { devicesConfig, ResideoPlatformConfig } from './settings.js'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -64,6 +64,19 @@ describe('resideoPlatform', () => {
 
   it('should verify config correctly', () => {
     expect(() => platform.verifyConfig()).not.toThrow()
+  })
+
+  // Resideo names the class of every device itself. Entries added from the
+  // Devices tab came without one, and that stopped the whole plugin starting
+  it('should start when a device in the config has no device class', () => {
+    config.options!.devices = [
+      { deviceID: 'LCC-1', configDeviceName: 'Hallway' } as devicesConfig,
+    ]
+    api.on = vi.fn()
+
+    platform = new ResideoPlatform(log, config, api)
+
+    expect(api.on).toHaveBeenCalledWith('didFinishLaunching', expect.any(Function))
   })
 
   it('should throw error if refresh rate is less than 30', () => {

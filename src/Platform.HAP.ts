@@ -141,9 +141,8 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
 
     if (this.config.options.devices) {
       for (const deviceConfig of this.config.options.devices) {
-        if (!deviceConfig.hide_device && !deviceConfig.deviceClass) {
-          throw new Error('The devices config section is missing the "Device Type" in the config, Check Your Config.')
-        }
+        // A missing device class is fine: Resideo gives the class of every
+        // device, and that one is used even when the config has its own
         if (!deviceConfig.deviceID) {
           throw new Error('The devices config section is missing the "Device ID" in the config, Check Your Config.')
         }
