@@ -20,7 +20,8 @@ Homebridge plugin to integrate Resideo (Honeywell Home) devices into HomeKit
 - This plugin allows you to view and control your [Resideo](https://www.resideo.com) (Honeywell Home) devices within HomeKit. The plugin:
   - requires a (free) Resideo developer account to work - this is separate from the Resideo account you use in the Resideo app
   - connects to the Resideo cloud to discover and control your devices
-  - always uses HomeKit (HAP) for your devices, even when Matter is turned on in Homebridge - it does not support Matter yet
+  - shows your devices with Matter when it is turned on for the bridge (needs Homebridge v2.5.1 or later), and with HomeKit (HAP) otherwise
+  - to keep using HomeKit on a bridge with Matter, turn off **Prefer Matter** in the plugin settings
 
 ### Prerequisites
 

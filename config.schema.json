@@ -53,13 +53,13 @@
             "title": "Prefer Matter",
             "type": "boolean",
             "default": true,
-            "description": "This setting does nothing yet. The plugin does not support Matter, so your devices always use HomeKit."
+            "description": "Show your devices with Matter when it is turned on for this bridge (needs Homebridge v2.5.1 or later). Your devices then leave HomeKit and must be set up again in the Home app. Turn off to keep using HomeKit."
           },
           "enableMatter": {
             "title": "Enable Matter",
             "type": "boolean",
             "default": true,
-            "description": "This setting does nothing yet. The plugin does not support Matter, so your devices always use HomeKit."
+            "description": "Allow the plugin to use Matter. Turn off to always use HomeKit."
           },
           "devices": {
             "type": "array",

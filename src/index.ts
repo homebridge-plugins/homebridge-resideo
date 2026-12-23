@@ -5,11 +5,11 @@
 import type { API } from 'homebridge'
 
 import { ResideoPlatform } from './Platform.HAP.js'
+import { ResideoMatterPlatform } from './Platform.Matter.js'
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
+import { choosePlatform } from './utils.js'
 
 // Register our platform with homebridge.
 export default (api: API): void => {
-  // Devices always go through HomeKit, also when the bridge has Matter on: the
-  // plugin has no Matter version of any Resideo device to register
-  api.registerPlatform(PLUGIN_NAME, PLATFORM_NAME, ResideoPlatform)
+  api.registerPlatform(PLUGIN_NAME, PLATFORM_NAME, choosePlatform(ResideoPlatform, ResideoMatterPlatform))
 }

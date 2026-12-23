@@ -23,9 +23,16 @@ Homebridge dynamic platform plugin (`platform: "Resideo"`, package `@homebridge-
 
 OAuth2 against `api.honeywell.com` using the user's own developer-portal app (consumer key/secret). The custom plugin UI handles the initial account-link flow (authorize → callback → tokens written to config). At runtime the platform refreshes the access token (`refreshAccessToken`) before polling. HTTP goes through `src/http-client.ts` (`NativeHttpClient`, native Node http/https — no undici).
 
-### No Matter support
+### HomeKit or Matter (`src/utils.ts`, `src/Platform.Matter.ts`)
 
-`src/index.ts` always registers `ResideoPlatform` (`src/Platform.HAP.ts`), also when the bridge has Matter on. There is no Matter mapping for any Resideo device. The `preferMatter` and `enableMatter` settings do nothing.
+`choosePlatform` picks the platform when Homebridge creates it. Matter is used when it is on for the bridge, `preferMatter` and `enableMatter` are not off, and Homebridge is v2.5.1 or later (older versions send a plugin's own fan and thermostat updates back to it as commands).
+
+- `ResideoMatterPlatform` extends `ResideoPlatform`: discovery is shared, only the `create*` methods differ
+- A HomeKit accessory is removed only after `isRegistered()` confirms the Matter one. `registerPlatformAccessories` does not throw when Matter refuses an accessory. On failure the device goes to HomeKit through `super.create*`
+- `src/devices/matter/` has one class per device, extending `MatterDevice`. `parts()` and `states()` describe the device, `commandQueue()` sends changes. A handler waits for the request, so Homebridge puts the old value back when it fails
+- `thermostat-values.ts` holds the temperature, limit and payload rules. Matter's gap between heating and cooling also applies to the limits
+- `src/Platform.Matter.test.ts` runs every device through Homebridge's own Matter code on a real matter.js node
+- Homebridge cannot publish these devices as external Matter accessories, so `external` only works with HomeKit
 
 ### Device discovery and classes (`src/devices/`)
 

@@ -2,7 +2,7 @@
  *
  * Platform.HAP.ts: homebridge-resideo.
  */
-import type { API, DynamicPlatformPlugin, HAP, Logging, PlatformAccessory } from 'homebridge'
+import type { API, DynamicPlatformPlugin, HAP, Logging, MatterAccessory, PlatformAccessory } from 'homebridge'
 
 import type { HttpClient } from './http-client.js'
 import type {
@@ -37,6 +37,8 @@ import {
 
 export class ResideoPlatform implements DynamicPlatformPlugin {
   public accessories: PlatformAccessory[] = []
+  /** Matter accessories from the last run, by UUID */
+  public readonly matterAccessories = new Map<string, MatterAccessory>()
   public readonly api: API
   public readonly log: Logging
   protected readonly hap: HAP
@@ -133,6 +135,27 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
   configureAccessory(accessory: PlatformAccessory) {
     this.debugLog(`Loading accessory from cache: ${accessory.displayName}`)
     this.accessories.push(accessory)
+  }
+
+  configureMatterAccessory(accessory: MatterAccessory) {
+    this.debugLog(`Loading Matter accessory from cache: ${accessory.displayName}`)
+    this.matterAccessories.set(accessory.UUID, accessory)
+  }
+
+  /**
+   * Devices use HomeKit here, so a Matter accessory is left over from before a
+   * Matter setting was turned off. It would show every device twice, and no
+   * longer react.
+   */
+  protected async removeLeftoverMatterAccessories(): Promise<void> {
+    if (this.matterAccessories.size === 0 || !this.api.matter) {
+      return
+    }
+    this.infoLog(`Removing ${this.matterAccessories.size} Matter accessories, as the devices use HomeKit`)
+    await this.api.matter.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [
+      ...this.matterAccessories.values(),
+    ])
+    this.matterAccessories.clear()
   }
 
   verifyConfig() {
@@ -332,6 +355,7 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
             await this.deviceClass(location, device)
           }
         }
+        await this.removeLeftoverMatterAccessories()
       } else {
         this.debugWarnLog('No locations found.')
       }
@@ -418,7 +442,7 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  private async createThermostat(location: location, device: resideoDevice & devicesConfig) {
+  protected async createThermostat(location: location, device: resideoDevice & devicesConfig) {
     const uuid = this.api.hap.uuid.generate(`${device.deviceID}-${device.deviceClass}`)
     const existingAccessory = this.accessories.find(accessory => accessory.UUID === uuid)
 
@@ -460,7 +484,7 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  private async createLeak(location: location, device: resideoDevice & devicesConfig) {
+  protected async createLeak(location: location, device: resideoDevice & devicesConfig) {
     const uuid = this.api.hap.uuid.generate(`${device.deviceID}-${device.deviceClass}`)
     const existingAccessory = this.accessories.find(accessory => accessory.UUID === uuid)
 
@@ -501,7 +525,7 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  private async createValve(location: location, device: resideoDevice & devicesConfig) {
+  protected async createValve(location: location, device: resideoDevice & devicesConfig) {
     const uuid = this.api.hap.uuid.generate(`${device.deviceID}-${device.deviceClass}`)
 
     const existingAccessory = this.accessories.find(accessory => accessory.UUID === uuid)
@@ -543,7 +567,7 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  private async createRoomSensors(location: location, device: resideoDevice & devicesConfig, group: T9groups, sensorAccessory: sensorAccessory) {
+  protected async createRoomSensors(location: location, device: resideoDevice & devicesConfig, group: T9groups, sensorAccessory: sensorAccessory) {
     const uuid = this.api.hap.uuid.generate(`${sensorAccessory.accessoryAttribute.type}-${sensorAccessory.accessoryAttribute.serialNumber}-RoomSensor`)
     const existingAccessory = this.accessories.find(accessory => accessory.UUID === uuid)
 
@@ -583,7 +607,7 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  private async createRoomSensorThermostat(location: location, device: resideoDevice & devicesConfig, group: T9groups, sensorAccessory: sensorAccessory) {
+  protected async createRoomSensorThermostat(location: location, device: resideoDevice & devicesConfig, group: T9groups, sensorAccessory: sensorAccessory) {
     const uuid = this.api.hap.uuid.generate(`${sensorAccessory.accessoryAttribute.type}-${sensorAccessory.accessoryId}-RoomSensorThermostat`)
     const existingAccessory = this.accessories.find(accessory => accessory.UUID === uuid)
 
