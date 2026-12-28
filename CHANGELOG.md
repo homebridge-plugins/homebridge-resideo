@@ -4,6 +4,7 @@
 
 - fix: keep the new refresh token out of the debug log
 - fix: keep the api key out of the log when resideo sends an unreadable answer
+- fix: stop at the max retries during an outage, and stop all retries on shutdown
 
 ## v3.3.0 (2026-12-27)
 

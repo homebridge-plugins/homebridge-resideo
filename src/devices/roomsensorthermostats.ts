@@ -253,15 +253,6 @@ export class RoomSensorThermostat extends deviceBase {
             await this.refreshRoomPriority()
           } catch (e: any) {
             const action = 'refreshRoomPriority'
-            if (this.device.retry) {
-              // Refresh the status from the API
-              interval(this.deviceDelayBetweenRetries)
-                .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-                .pipe(take(this.deviceMaxRetries))
-                .subscribe(async () => {
-                  await this.refreshRoomPriority()
-                })
-            }
             this.resideoAPIError(e, action)
             this.apiError(e)
           }
@@ -269,26 +260,17 @@ export class RoomSensorThermostat extends deviceBase {
             await this.pushRoomChanges()
           } catch (e: any) {
             const action = 'pushRoomChanges'
-            if (this.device.retry) {
-              // Refresh the status from the API
-              interval(this.deviceDelayBetweenRetries)
-                .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-                .pipe(take(this.deviceMaxRetries))
-                .subscribe(async () => {
-                  await this.pushRoomChanges()
-                })
-            }
             this.resideoAPIError(e, action)
             this.apiError(e)
           }
           this.roomUpdateInProgress = false
           // Refresh the status from the API
-          interval(this.deviceDelayBetweenRetries)
+          this.track(interval(this.deviceDelayBetweenRetries)
             .pipe(skipWhile(() => this.thermostatUpdateInProgress))
             .pipe(take(this.deviceMaxRetries))
             .subscribe(async () => {
               await this.refreshStatus()
-            })
+            }))
         })
     }
     this.doThermostatUpdate
@@ -303,26 +285,17 @@ export class RoomSensorThermostat extends deviceBase {
           await this.pushChanges()
         } catch (e: any) {
           const action = 'pushChanges'
-          if (this.device.retry) {
-            // Refresh the status from the API
-            interval(this.deviceDelayBetweenRetries)
-              .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-              .pipe(take(this.deviceMaxRetries))
-              .subscribe(async () => {
-                await this.pushChanges()
-              })
-          }
           this.resideoAPIError(e, action)
           this.apiError(e)
         }
         this.thermostatUpdateInProgress = false
         // Refresh the status from the API
-        interval(this.deviceDelayBetweenRetries)
+        this.track(interval(this.deviceDelayBetweenRetries)
           .pipe(skipWhile(() => this.thermostatUpdateInProgress))
           .pipe(take(this.deviceMaxRetries))
           .subscribe(async () => {
             await this.refreshStatus()
-          })
+          }))
       })
   }
 
@@ -402,7 +375,7 @@ export class RoomSensorThermostat extends deviceBase {
   /**
    * Asks the Resideo Home API for the latest device information
    */
-  async refreshStatus(): Promise<void> {
+  async refreshStatus(attempt = 0): Promise<void> {
     try {
       const device: any = (
         await this.platform.httpClient.get(`${DeviceURL}/thermostats/${this.device.deviceID}`, {
@@ -422,15 +395,7 @@ export class RoomSensorThermostat extends deviceBase {
       this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshStatus'
-      if (this.device.retry) {
-        // Refresh the status from the API
-        interval(this.deviceDelayBetweenRetries)
-          .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-          .pipe(take(this.deviceMaxRetries))
-          .subscribe(async () => {
-            await this.refreshStatus()
-          })
-      }
+      this.retry(action, attempt, next => this.refreshStatus(next), () => this.thermostatUpdateInProgress)
       this.resideoAPIError(e, action)
       this.apiError(e)
     }
@@ -439,7 +404,7 @@ export class RoomSensorThermostat extends deviceBase {
   /**
    * Asks the Resideo Home API for the latest temperature and humidity of the room
    */
-  async refreshSensorStatus(): Promise<void> {
+  async refreshSensorStatus(attempt = 0): Promise<void> {
     try {
       const rooms = await this.platform.getCurrentSensorData(this.location, this.device, this.group)
       const { roomId, accessoryId } = this.sensorAccessory!
@@ -450,21 +415,13 @@ export class RoomSensorThermostat extends deviceBase {
       this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshSensorStatus'
-      if (this.device.retry) {
-        // Refresh the status from the API
-        interval(this.deviceDelayBetweenRetries)
-          .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-          .pipe(take(this.deviceMaxRetries))
-          .subscribe(async () => {
-            await this.refreshSensorStatus()
-          })
-      }
+      this.retry(action, attempt, next => this.refreshSensorStatus(next), () => this.thermostatUpdateInProgress)
       this.resideoAPIError(e, action)
       this.apiError(e)
     }
   }
 
-  async refreshRoomPriority(): Promise<void> {
+  async refreshRoomPriority(attempt = 0): Promise<void> {
     if (this.device.thermostat?.roompriority?.deviceType === 'Thermostat') {
       try {
         // Keep the response. It used to be assigned to a local only, so
@@ -482,15 +439,7 @@ export class RoomSensorThermostat extends deviceBase {
         this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} (refreshRoomPriority) roomPriorityStatus: ${JSON.stringify(roomPriorityStatus)}`)
       } catch (e: any) {
         const action = 'refreshRoomPriority'
-        if (this.device.retry) {
-          // Refresh the status from the API
-          interval(this.deviceDelayBetweenRetries)
-            .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-            .pipe(take(this.deviceMaxRetries))
-            .subscribe(async () => {
-              await this.refreshRoomPriority()
-            })
-        }
+        this.retry(action, attempt, next => this.refreshRoomPriority(next), () => this.thermostatUpdateInProgress)
         this.resideoAPIError(e, action)
         this.apiError(e)
       }
@@ -502,7 +451,7 @@ export class RoomSensorThermostat extends deviceBase {
   /**
    * Pushes the requested changes for Room Priority to the Resideo API
    */
-  async pushRoomChanges(): Promise<void> {
+  async pushRoomChanges(attempt = 0): Promise<void> {
     if (!this.roomPriorityStatus?.currentPriority) {
       this.debugLog(`${this.accessory.displayName} has no room priority to compare against, skipping the push`)
       return
@@ -545,15 +494,7 @@ export class RoomSensorThermostat extends deviceBase {
           this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} pushRoomChanges: ${JSON.stringify(payload)}`)
         } catch (e: any) {
           const action = 'pushRoomChanges'
-          if (this.device.retry) {
-            // Refresh the status from the API
-            interval(this.deviceDelayBetweenRetries)
-              .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-              .pipe(take(this.deviceMaxRetries))
-              .subscribe(async () => {
-                await this.pushRoomChanges()
-              })
-          }
+          this.retry(action, attempt, next => this.pushRoomChanges(next), () => this.thermostatUpdateInProgress)
           this.resideoAPIError(e, action)
           this.apiError(e)
         }
@@ -566,7 +507,7 @@ export class RoomSensorThermostat extends deviceBase {
   /**
    * Pushes the requested changes to the Resideo API
    */
-  async pushChanges(): Promise<void> {
+  async pushChanges(attempt = 0): Promise<void> {
     try {
       const payload = {
         mode: await this.ResideoMode(),
@@ -607,15 +548,7 @@ export class RoomSensorThermostat extends deviceBase {
       this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} pushChanges: ${JSON.stringify(payload)}`)
     } catch (e: any) {
       const action = 'pushChanges'
-      if (this.device.retry) {
-        // Refresh the status from the API
-        interval(this.deviceDelayBetweenRetries)
-          .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-          .pipe(take(this.deviceMaxRetries))
-          .subscribe(async () => {
-            await this.pushChanges()
-          })
-      }
+      this.retry(action, attempt, next => this.pushChanges(next), () => this.thermostatUpdateInProgress)
       this.resideoAPIError(e, action)
       this.apiError(e)
     }

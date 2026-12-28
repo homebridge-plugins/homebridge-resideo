@@ -8,7 +8,7 @@ import type { ResideoPlatform } from '../Platform.HAP.js'
 import type { CurrentSensorReadings, devicesConfig, location, resideoDevice } from '../settings.js'
 
 import { interval, Subject } from 'rxjs'
-import { skipWhile, take } from 'rxjs/operators'
+import { skipWhile } from 'rxjs/operators'
 
 import { DeviceURL } from '../settings.js'
 import { deviceBase } from './device.js'
@@ -264,7 +264,7 @@ export class LeakSensor extends deviceBase {
   /**
    * Asks the Resideo Home API for the latest device information
    */
-  async refreshStatus(): Promise<void> {
+  async refreshStatus(attempt = 0): Promise<void> {
     try {
       let device: any
       if (!this.statusFromLocations) {
@@ -300,15 +300,7 @@ export class LeakSensor extends deviceBase {
       await this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshStatus'
-      if (this.device.retry) {
-        // Refresh the status from the API
-        interval(this.deviceDelayBetweenRetries)
-          .pipe(skipWhile(() => this.SensorUpdateInProgress))
-          .pipe(take(this.deviceMaxRetries))
-          .subscribe(async () => {
-            await this.refreshStatus()
-          })
-      }
+      this.retry(action, attempt, next => this.refreshStatus(next), () => this.SensorUpdateInProgress)
       this.resideoAPIError(e, action)
       this.apiError(e)
     }

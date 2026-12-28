@@ -8,6 +8,9 @@ import type { Subscription } from 'rxjs'
 import type { ResideoPlatform } from '../Platform.HAP.js'
 import type { devicesConfig, location, resideoDevice, ResideoPlatformConfig, sensorAccessory, T9groups } from '../settings.js'
 
+import { interval } from 'rxjs'
+import { skipWhile, take } from 'rxjs/operators'
+
 import { formatFirmwareVersion, MAX_TIMER_MS, safeTimerMs } from '../utils.js'
 
 // Devices keep their controlling class instance on the accessory itself,
@@ -24,18 +27,47 @@ export abstract class deviceBase {
    * can stop its own work; without this the polling intervals kept calling the
    * Resideo API while the bridge was tearing down, and held the process open.
    */
-  private readonly subscriptions: Subscription[] = []
+  private readonly subscriptions = new Set<Subscription>()
+  /** The retry which is waiting, by what it does again */
+  private readonly retries = new Map<string, Subscription>()
+  private stopped = false
 
   /** Register a subscription so it is torn down on shutdown. */
   protected track(subscription: Subscription): Subscription {
-    this.subscriptions.push(subscription)
+    if (this.stopped) {
+      subscription.unsubscribe()
+      return subscription
+    }
+    this.subscriptions.add(subscription)
+    subscription.add(() => this.subscriptions.delete(subscription))
     return subscription
+  }
+
+  /**
+   * After a failure, try again later when 'Retry' is on. The number of the
+   * attempt goes along with it, so it ends after 'Max Retries'. Without that,
+   * every failed retry started new ones of its own, more and more of them for as
+   * long as Resideo could not be reached.
+   *
+   * Only one retry of each action waits at a time, so the ones of two status
+   * requests do not add up either.
+   */
+  protected retry(action: string, attempt: number, again: (attempt: number) => Promise<void>, isBusy: () => boolean = () => false): void {
+    this.retries.get(action)?.unsubscribe()
+    if (!this.device.retry || attempt >= this.deviceMaxRetries) {
+      return
+    }
+    this.retries.set(action, this.track(interval(this.deviceDelayBetweenRetries)
+      .pipe(skipWhile(isBusy), take(1))
+      .subscribe(async () => {
+        await again(attempt + 1)
+      })))
   }
 
   /** Stop everything this device started. Called by the platform on shutdown. */
   public shutdown(): void {
+    this.stopped = true
     this.subscriptions.forEach(s => s.unsubscribe())
-    this.subscriptions.length = 0
   }
 
   public readonly api: API

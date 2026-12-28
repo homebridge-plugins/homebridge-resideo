@@ -84,11 +84,11 @@ export class Valve extends deviceBase {
             ? e.message
             : String(e)}`)
         }
-        interval(this.deviceRefreshRate * 500)
+        this.track(interval(this.deviceRefreshRate * 500)
           .pipe(skipWhile(() => this.valveUpdateInProgress), take(1))
           .subscribe(async () => {
             await this.refreshStatus()
-          })
+          }))
         this.valveUpdateInProgress = false
       })
   }
@@ -109,7 +109,7 @@ export class Valve extends deviceBase {
     }
   }
 
-  async refreshStatus(): Promise<void> {
+  async refreshStatus(attempt = 0): Promise<void> {
     try {
       const device: any = (
         await this.platform.httpClient.get(`${DeviceURL}/waterLeakDetectors/${this.device.deviceID}`, {
@@ -123,15 +123,7 @@ export class Valve extends deviceBase {
       this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshStatus'
-      if (this.device.retry) {
-        if (action === 'refreshStatus') {
-          interval(this.deviceDelayBetweenRetries)
-            .pipe(skipWhile(() => this.valveUpdateInProgress), take(1))
-            .subscribe(async () => {
-              await this.refreshStatus()
-            })
-        }
-      }
+      this.retry(action, attempt, next => this.refreshStatus(next), () => this.valveUpdateInProgress)
       await this.resideoAPIError(e, action)
       this.apiError(e)
     }

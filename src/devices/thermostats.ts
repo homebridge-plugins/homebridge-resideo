@@ -366,12 +366,12 @@ export class Thermostats extends deviceBase {
           }
           this.roomUpdateInProgress = false
           // Refresh the status from the API
-          interval(this.deviceDelayBetweenRetries)
+          this.track(interval(this.deviceDelayBetweenRetries)
             .pipe(skipWhile(() => this.thermostatUpdateInProgress))
             .pipe(take(this.deviceMaxRetries))
             .subscribe(async () => {
               await this.refreshStatus()
-            })
+            }))
         })
     }
     this.doThermostatUpdate
@@ -386,27 +386,18 @@ export class Thermostats extends deviceBase {
           await this.pushChanges()
         } catch (e: any) {
           const action = 'pushChanges'
-          if (this.device.retry) {
-            // Refresh the status from the API
-            interval(this.deviceDelayBetweenRetries)
-              .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-              .pipe(take(this.deviceMaxRetries))
-              .subscribe(async () => {
-                await this.pushChanges()
-              })
-          }
           this.resideoAPIError(e, action)
           this.platform.refreshAccessToken()
           this.apiError(e)
         }
         this.thermostatUpdateInProgress = false
         // Refresh the status from the API
-        interval(15000)
+        this.track(interval(15000)
           .pipe(skipWhile(() => this.thermostatUpdateInProgress))
           .pipe(take(this.deviceMaxRetries))
           .subscribe(async () => {
             await this.refreshStatus()
-          })
+          }))
       })
     if (device.settings?.fan && !device.thermostat?.hide_fan) {
       this.doFanUpdate
@@ -436,12 +427,12 @@ export class Thermostats extends deviceBase {
           }
           this.fanUpdateInProgress = false
           // Refresh the status from the API
-          interval(this.deviceDelayBetweenRetries)
+          this.track(interval(this.deviceDelayBetweenRetries)
             .pipe(skipWhile(() => this.thermostatUpdateInProgress))
             .pipe(take(this.deviceMaxRetries))
             .subscribe(async () => {
               await this.refreshStatus()
-            })
+            }))
         })
     }
   }
@@ -544,7 +535,7 @@ export class Thermostats extends deviceBase {
   /**
    * Asks the Resideo Home API for the latest device information
    */
-  async refreshStatus(): Promise<void> {
+  async refreshStatus(attempt = 0): Promise<void> {
     try {
       const device: any = await this.getDeviceStatus()
       const fanStatus: any = await this.getFanStatus()
@@ -560,15 +551,7 @@ export class Thermostats extends deviceBase {
       this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshStatus'
-      if (this.device.retry) {
-        // Refresh the status from the API
-        interval(this.deviceDelayBetweenRetries)
-          .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-          .pipe(take(this.deviceMaxRetries))
-          .subscribe(async () => {
-            await this.refreshStatus()
-          })
-      }
+      this.retry(action, attempt, next => this.refreshStatus(next), () => this.thermostatUpdateInProgress)
       this.resideoAPIError(e, action)
       this.apiError(e)
     }
@@ -625,7 +608,7 @@ export class Thermostats extends deviceBase {
   /**
    * Pushes the requested changes to the Resideo API
    */
-  async pushChanges(): Promise<void> {
+  async pushChanges(attempt = 0): Promise<void> {
     try {
       const payload = {} as payload
       // Only include mode on certain models
@@ -749,15 +732,7 @@ export class Thermostats extends deviceBase {
       await this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'pushChanges'
-      if (this.device.retry) {
-        // Refresh the status from the API
-        interval(this.deviceDelayBetweenRetries)
-          .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-          .pipe(take(this.deviceMaxRetries))
-          .subscribe(async () => {
-            await this.pushChanges()
-          })
-      }
+      this.retry(action, attempt, next => this.pushChanges(next), () => this.thermostatUpdateInProgress)
       this.resideoAPIError(e, action)
       this.apiError(e)
     }

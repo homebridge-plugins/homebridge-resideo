@@ -8,7 +8,7 @@ import type { ResideoPlatform } from '../Platform.HAP.js'
 import type { accessoryValue, devicesConfig, location, resideoDevice, sensorAccessory, T9groups } from '../settings.js'
 
 import { interval, Subject } from 'rxjs'
-import { skipWhile, take } from 'rxjs/operators'
+import { skipWhile } from 'rxjs/operators'
 
 import { toCelsiusWithOverride } from '../utils.js'
 import { deviceBase } from './device.js'
@@ -261,7 +261,7 @@ export class RoomSensors extends deviceBase {
   /**
    * Asks the Resideo Home API for the latest device information
    */
-  async refreshStatus(): Promise<void> {
+  async refreshStatus(attempt = 0): Promise<void> {
     try {
       const roomsensors = await this.platform.getCurrentSensorData(this.location, this.device, this.group)
       this.sensorAccessory = roomsensors[this.roomId][this.accessoryId]
@@ -269,15 +269,7 @@ export class RoomSensors extends deviceBase {
       this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshStatus'
-      if (this.device.retry) {
-        // Refresh the status from the API
-        interval(this.deviceDelayBetweenRetries)
-          .pipe(skipWhile(() => this.SensorUpdateInProgress))
-          .pipe(take(this.deviceMaxRetries))
-          .subscribe(async () => {
-            await this.refreshStatus()
-          })
-      }
+      this.retry(action, attempt, next => this.refreshStatus(next), () => this.SensorUpdateInProgress)
       this.resideoAPIError(e, action)
       this.apiError(e)
     }
