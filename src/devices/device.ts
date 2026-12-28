@@ -11,6 +11,7 @@ import type { devicesConfig, location, resideoDevice, ResideoPlatformConfig, sen
 import { interval } from 'rxjs'
 import { skipWhile, take } from 'rxjs/operators'
 
+import { endNoResponse } from '../no-response.js'
 import { formatFirmwareVersion, MAX_TIMER_MS, safeTimerMs } from '../utils.js'
 
 // Devices keep their controlling class instance on the accessory itself,
@@ -95,6 +96,7 @@ export abstract class deviceBase {
     this.log = this.platform.log
     this.config = this.platform.config
     this.hap = this.api.hap
+    endNoResponse(this.hap, accessory)
 
     this.getDeviceLogSettings(device)
     this.getDeviceRateSettings(device)

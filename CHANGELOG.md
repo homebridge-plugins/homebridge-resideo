@@ -9,6 +9,7 @@
 - fix: keep homebridge running when resideo sends a status with missing values
 - fix: stop waiting for an answer from resideo after 30 seconds
 - fix: look for the devices again when resideo cannot be reached at start
+- fix: show no response for a restored accessory until its device is found
 
 ## v3.3.0 (2026-12-27)
 

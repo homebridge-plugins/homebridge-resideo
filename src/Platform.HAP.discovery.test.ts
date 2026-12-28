@@ -265,6 +265,63 @@ describe('looking for the devices again', () => {
   })
 })
 
+describe('a restored accessory', () => {
+  /** An accessory from the last run, when the leak was not there yet */
+  function restored(platform: ResideoPlatform, { hap } = api) {
+    const accessory = new api.platformAccessory('Bathroom', hap.uuid.generate('leak-1-LeakDetector'))
+    const sensor = accessory.addService(hap.Service.LeakSensor, 'Bathroom Leak Sensor')
+    sensor.updateCharacteristic(hap.Characteristic.LeakDetected, 0)
+    // As a valve has it, to have something to change
+    const valve = accessory.addService(hap.Service.Valve)
+    valve.updateCharacteristic(hap.Characteristic.Active, 0)
+    platform.configureAccessory(accessory as any)
+    // What HomeKit asks for and sends, from an iPhone
+    const phone = {} as any
+    return {
+      name: () => sensor.getCharacteristic(hap.Characteristic.Name).handleGetRequest(phone),
+      leak: () => sensor.getCharacteristic(hap.Characteristic.LeakDetected).handleGetRequest(phone),
+      battery: () => accessory.getService(hap.Service.Battery)!.getCharacteristic(hap.Characteristic.StatusLowBattery).handleGetRequest(phone),
+      isOpen: () => valve.getCharacteristic(hap.Characteristic.Active).handleGetRequest(phone),
+      open: () => valve.getCharacteristic(hap.Characteristic.Active).handleSetRequest(1, phone),
+    }
+  }
+
+  const NO_RESPONSE = -70402
+
+  it('says no response instead of its old values, until its device is found', async () => {
+    const { platform, answers, launch } = plugin()
+    const { locations } = answers
+    answers.locations = unreachable
+    const { name, leak, battery, isOpen, open } = restored(platform)
+
+    await launch()
+    await expect(leak()).rejects.toBe(NO_RESPONSE)
+    await expect(isOpen()).rejects.toBe(NO_RESPONSE)
+    await expect(open()).rejects.toBe(NO_RESPONSE)
+    expect(await name()).toBe('Bathroom Leak Sensor')
+
+    answers.locations = locations
+    await seconds(30)
+    expect(await leak()).toBe(1)
+    expect(await battery()).toBe(0)
+    // Whatever the device does not bring works as before
+    expect(await isOpen()).toBe(0)
+    await expect(open()).resolves.toBeUndefined()
+  })
+
+  it('stays, also when its device is not found', async () => {
+    const { platform, launch } = plugin([])
+    const removed = vi.fn()
+    api.on('unregisterPlatformAccessories' as any, removed)
+    const { leak } = restored(platform)
+
+    await launch()
+
+    await expect(leak()).rejects.toBe(NO_RESPONSE)
+    expect(removed).not.toHaveBeenCalled()
+  })
+})
+
 describe('the tokens', () => {
   it('stay when Resideo sends no new ones, so a later request can still work', async () => {
     const { platform, answers, launch } = plugin()

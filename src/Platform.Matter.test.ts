@@ -181,7 +181,11 @@ async function start({ devices = [], options = {}, homeKit = [], owners = {}, ma
   }
   const api = {
     registerPlatform: vi.fn(),
-    hap: { uuid },
+    hap: {
+      uuid,
+      Service: { AccessoryInformation: {} },
+      Characteristic: { ConfiguredName: {}, Name: {} },
+    },
     on: (event: string, listener: () => Promise<void>) => {
       listeners[event] = [
         ...listeners[event] ?? [],
@@ -278,6 +282,7 @@ async function start({ devices = [], options = {}, homeKit = [], owners = {}, ma
       UUID: id,
       displayName: id,
       context: { deviceID: owners[id] },
+      services: [],
     } as unknown as PlatformAccessory)
   }
   for (const id of matterCache) {

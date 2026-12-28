@@ -27,6 +27,7 @@ import { RoomSensorThermostat } from './devices/roomsensorthermostats.js'
 import { Thermostats } from './devices/thermostats.js'
 import { Valve } from './devices/valve.js'
 import { NativeHttpClient } from './http-client.js'
+import { showNoResponse } from './no-response.js'
 import {
   DeviceURL,
   LocationURL,
@@ -167,6 +168,7 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
 
   configureAccessory(accessory: PlatformAccessory) {
     this.debugLog(`Loading accessory from cache: ${accessory.displayName}`)
+    showNoResponse(this.hap, accessory)
     this.accessories.push(accessory)
   }
 

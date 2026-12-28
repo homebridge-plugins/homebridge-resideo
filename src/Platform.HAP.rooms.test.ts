@@ -81,6 +81,8 @@ async function start(devices: Record<string, unknown>[], cached: string[] = [], 
       uuid: {
         generate: (id: string) => id,
       },
+      Service: { AccessoryInformation: {} },
+      Characteristic: { ConfiguredName: {}, Name: {} },
     },
     platformAccessory: class {
       context = {}
@@ -131,6 +133,7 @@ async function start(devices: Record<string, unknown>[], cached: string[] = [], 
       UUID: id,
       displayName: id,
       context: { deviceID: owners[id] },
+      services: [],
     } as unknown as PlatformAccessory)
   }
 
