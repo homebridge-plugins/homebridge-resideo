@@ -514,8 +514,9 @@
 
          // ===== End device picker =====
          const hostname = window.location.hostname
+         let loginToken = ''
          try {
-            await homebridge.request('Start Resideo Login Server')
+            loginToken = (await homebridge.request('Start Resideo Login Server')).token
          } catch (err) {
             const msg = err.message
             homebridge.toast.error(msg, 'HTTP Server Not Started')
@@ -566,7 +567,8 @@
             const urlToOpen = 'http://' + hostname + ':8585/start?' +
                'key=' + document.getElementById('inputConsumerKey').value +
                '&secret=' + document.getElementById('inputConsumerSecret').value +
-               '&host=' + encodeURI(hostname);
+               '&host=' + encodeURI(hostname) +
+               '&token=' + loginToken;
             this.popup = window.open(
                urlToOpen, 'honeywell-auth',
                'toolbar=no, location=no, directories=no, status=no, menubar=no scrollbars=no, resizable=no, copyhistory=no, ' +

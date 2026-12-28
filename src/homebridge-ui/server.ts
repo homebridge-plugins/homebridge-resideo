@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 
@@ -9,6 +10,7 @@ import { AuthorizeURL, TokenURL } from '../settings.js'
 
 interface CustomRequestResponse {
   status: string
+  token?: string
   data?: any
 }
 
@@ -27,20 +29,42 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;')
 }
 
+/** Whether this is only the name or address of a computer, as it becomes part of a web address */
+function isHost(value: string | null): value is string {
+  return /^(?:[\w.-]+|\[[\da-f:.]+\])$/i.test(value ?? '')
+}
+
 export class PluginUiServer extends HomebridgePluginUiServer {
   public key!: string
   public secret!: string
   public hostname!: string
+  /**
+   * Everyone in the network can reach the login server, but only the settings
+   * page gets this. The browser keeps it in a cookie while Resideo asks for the
+   * login, so nobody else can link another account.
+   */
+  private readonly loginToken = randomUUID()
 
   constructor() {
     super()
     this.onRequest('Start Resideo Login Server', (): CustomRequestResponse | Promise<CustomRequestResponse> => {
       const runningServer = http.createServer(async (req, res) => {
         try {
-          res.writeHead(200, { 'Content-Type': 'text/html' })
-          const reqUrl = new URL(req.url ?? '', `http://${req.headers.host}`)
+          const reqUrl = new URL(req.url ?? '', 'http://localhost')
           const action = reqUrl.pathname.replace('/', '')
           const query = reqUrl.searchParams
+          const cookie = `resideo-login=${this.loginToken}`
+          const isAllowed = action === 'start'
+            ? query.get('token') === this.loginToken && isHost(query.get('host'))
+            : action !== 'auth' || req.headers.cookie?.split('; ').includes(cookie)
+          if (!isAllowed) {
+            res.writeHead(403, { 'Content-Type': 'text/html' })
+            res.end('This login was not started from the plugin settings.<br><br>Close this window and start again')
+            return
+          }
+          if (action !== 'start') {
+            res.writeHead(200, { 'Content-Type': 'text/html' })
+          }
           switch (action) {
             case 'start': {
               this.key = query.get('key') as string
@@ -48,7 +72,11 @@ export class PluginUiServer extends HomebridgePluginUiServer {
               this.hostname = query.get('host') as string
               const redirectUrl = `http://${this.hostname}:8585/auth`
               const authUrl = `${AuthorizeURL}response_type=code&appSelect=1&redirect_uri=${encodeURI(redirectUrl)}&client_id=${encodeURIComponent(this.key)}`
-              res.end(`<script>window.location.replace('${authUrl}');</script>`)
+              res.writeHead(302, {
+                'Location': authUrl,
+                'Set-Cookie': `${cookie}; HttpOnly; SameSite=Lax; Path=/`,
+              })
+              res.end()
               break
             }
             case 'auth': {
@@ -115,7 +143,11 @@ export class PluginUiServer extends HomebridgePluginUiServer {
             }
           }
         } catch (err) {
-          console.log(err)
+          // Only the message: the error itself can hold the address, with the secret in it
+          console.log(err instanceof Error
+            ? err.message
+            : String(err))
+          res.end()
         }
       })
       runningServer.listen(8585, (err?: Error) => {
@@ -130,8 +162,7 @@ export class PluginUiServer extends HomebridgePluginUiServer {
         runningServer.close()
       }, 300000)
 
-      // Return a response to satisfy the expected return type
-      return { status: 'ok' }
+      return { status: 'ok', token: this.loginToken }
     })
 
     /*

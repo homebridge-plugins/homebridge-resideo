@@ -11,6 +11,7 @@
 - fix: look for the devices again when resideo cannot be reached at start
 - fix: show no response for a restored accessory until its device is found
 - fix(schema): show the matter settings and their warning in the settings form
+- fix(ui): only let the settings page use the login server, and check the host it gets
 
 ## v3.3.0 (2026-12-27)
 
