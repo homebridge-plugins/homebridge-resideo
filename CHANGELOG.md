@@ -14,6 +14,7 @@
 - fix(ui): only let the settings page use the login server, and check the host it gets
 - test: give a matter test more time, as it could fail on a busy computer
 - fix: write the new refresh token safely, so a power cut cannot damage config.json
+- docs: use the new certified by homebridge badge in the readme
 
 ## v3.3.0 (2026-12-27)
 
