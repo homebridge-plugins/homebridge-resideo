@@ -30,6 +30,7 @@ OAuth2 against `api.honeywell.com` using the user's own developer-portal app (co
 - `ResideoMatterPlatform` extends `ResideoPlatform`: discovery is shared, only the `create*` methods differ
 - A HomeKit accessory is removed only after `isRegistered()` confirms the Matter one. `registerPlatformAccessories` does not throw when Matter refuses an accessory. On failure the device goes to HomeKit through `super.create*`
 - `src/devices/matter/` has one class per device, extending `MatterDevice`. `parts()` and `states()` describe the device, `commandQueue()` sends changes. A handler waits for the request, so Homebridge puts the old value back when it fails
+- After `MAX_FAILED_POLLS` failed status requests in a row the accessory is marked as not reachable (`showReachable`), as Matter has no error for a single value
 - `thermostat-values.ts` holds the temperature, limit and payload rules. Matter's gap between heating and cooling also applies to the limits
 - `src/Platform.Matter.test.ts` runs every device through Homebridge's own Matter code on a real matter.js node
 - Homebridge cannot publish these devices as external Matter accessories, so `external` only works with HomeKit

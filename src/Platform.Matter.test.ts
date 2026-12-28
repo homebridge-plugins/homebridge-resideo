@@ -359,6 +359,29 @@ describe('leak detector', () => {
     await until(() => expect(stateOf(id, 'booleanState', 'leak').stateValue).toBe(true))
   })
 
+  it('cannot be reached after three failed status requests in a row, until Resideo is back', async () => {
+    const { platform, get } = await start({
+      devices: [leak],
+    })
+    await started(platform, id)
+    const reachable = () => stateOf(id, 'bridgedDeviceBasicInformation').reachable
+    const device = platform.matterDevices.get(id)
+    const answer = get.getMockImplementation()!
+    expect(reachable()).toBe(true)
+
+    get.mockRejectedValue(new Error('connect ECONNREFUSED'))
+    await device.refresh()
+    await device.refresh()
+    expect(reachable()).toBe(true)
+
+    await device.refresh()
+    expect(reachable()).toBe(false)
+
+    get.mockImplementation(answer)
+    await device.refresh()
+    expect(reachable()).toBe(true)
+  })
+
   it('leaves out what is hidden in the settings', async () => {
     const { platform } = await start({
       devices: [leak],

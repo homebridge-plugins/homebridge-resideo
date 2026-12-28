@@ -7,7 +7,7 @@ import type { ClusterStateMap, MatterAccessory, MatterAccessoryPart, MatterAPI }
 import type { ResideoPlatform } from '../../Platform.HAP.js'
 import type { devicesConfig, location, resideoDevice } from '../../settings.js'
 
-import { formatFirmwareVersion, safeTimerMs } from '../../utils.js'
+import { formatFirmwareVersion, MAX_FAILED_POLLS, safeTimerMs } from '../../utils.js'
 import { CommandQueue } from './command-queue.js'
 
 /** How long Resideo can take to show a change in the status it returns */
@@ -69,6 +69,7 @@ export abstract class MatterDevice {
   private polling = false
   private stopped = false
   private settledAt = 0
+  private failedPolls = 0
 
   constructor(
     protected readonly platform: ResideoPlatform,
@@ -201,14 +202,34 @@ export abstract class MatterDevice {
     this.polling = true
     try {
       await this.withRetries(() => this.fetchStatus())
+      await this.showReachable(true)
       // A change made in the meantime is newer than this status
       if (!this.isChanging()) {
         await this.report()
       }
     } catch (error) {
       this.logError(`could not get the status from Resideo: ${reason(error)}`)
+      await this.showReachable(false)
     } finally {
       this.polling = false
+    }
+  }
+
+  /**
+   * Say that the device cannot be reached after a few failed polls in a row.
+   * Matter has no error for a single value, so without this a leak detector
+   * would keep saying "no leak" for as long as Resideo cannot be reached.
+   */
+  private async showReachable(reachable: boolean): Promise<void> {
+    const wasUnreachable = this.failedPolls >= MAX_FAILED_POLLS
+    this.failedPolls = reachable
+      ? 0
+      : this.failedPolls + 1
+    const isUnreachable = this.failedPolls >= MAX_FAILED_POLLS
+    if (isUnreachable !== wasUnreachable) {
+      await this.update({
+        bridgedDeviceBasicInformation: { reachable: !isUnreachable },
+      })
     }
   }
 

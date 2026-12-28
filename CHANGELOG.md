@@ -4,6 +4,7 @@
 
 - fix: report it when a shutoff valve could not be opened or closed in homekit
 - fix: show no response in homekit after three failed status requests in a row
+- fix(matter): show a device as not reachable after three failed status requests in a row
 
 ## v3.3.1 (2026-12-28)
 
