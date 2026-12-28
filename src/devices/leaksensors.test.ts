@@ -46,6 +46,7 @@ function sensor(get: ReturnType<typeof vi.fn>) {
     },
     statusFromLocations: false,
     retries: new Map(),
+    failedPolls: new Map(),
     debugLog: vi.fn(),
     parseStatus: vi.fn(),
     updateHomeKitCharacteristics: vi.fn(),

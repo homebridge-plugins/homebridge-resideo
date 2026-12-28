@@ -133,6 +133,12 @@ export type resideoHold = {
 }; */
 
 /**
+ * How many polls in a row can fail before a device shows that it cannot be
+ * reached. With the usual two minutes between them that is after 4 to 6 minutes.
+ */
+export const MAX_FAILED_POLLS = 3
+
+/**
  * The largest delay a Node timer can hold, because it is stored in a signed
  * 32-bit integer. Roughly 24.85 days.
  */

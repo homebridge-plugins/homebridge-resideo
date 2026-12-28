@@ -98,7 +98,7 @@ export class RoomSensorThermostat extends deviceBase {
           : this.hap.Characteristic.TemperatureDisplayUnits.FAHRENHEIT
         accessory.context.TemperatureDisplayUnits = this.Thermostat.TemperatureDisplayUnits
         this.debugLog(`${this.device.deviceClass} ${accessory.displayName} TemperatureDisplayUnits: ${this.Thermostat.TemperatureDisplayUnits}`)
-        return this.Thermostat.TemperatureDisplayUnits
+        return this.current(this.Thermostat.TemperatureDisplayUnits)
       })
       .onSet(this.setTemperatureDisplayUnits.bind(this))
 
@@ -118,7 +118,7 @@ export class RoomSensorThermostat extends deviceBase {
             minStep: 0.5,
           })
           .onGet(() => {
-            return this.Thermostat.TargetTemperature
+            return this.current(this.Thermostat.TargetTemperature)
           })
       } else {
         this.debugLog(`${sensorAccessory.accessoryAttribute.type} ${this.device.deviceClass} ${accessory.displayName} mode: ${device.changeableValues!.heatCoolMode}`)
@@ -130,7 +130,7 @@ export class RoomSensorThermostat extends deviceBase {
             minStep: 0.5,
           })
           .onGet(() => {
-            return this.Thermostat.TargetTemperature
+            return this.current(this.Thermostat.TargetTemperature)
           })
       }
     }
@@ -161,28 +161,28 @@ export class RoomSensorThermostat extends deviceBase {
         validValues: TargetState,
       })
       .onGet(() => {
-        return this.Thermostat.TargetHeatingCoolingState
+        return this.current(this.Thermostat.TargetHeatingCoolingState)
       })
       .onSet(this.setTargetHeatingCoolingState.bind(this))
 
     this.Thermostat.Service
       .getCharacteristic(this.hap.Characteristic.HeatingThresholdTemperature)
       .onGet(() => {
-        return this.Thermostat.HeatingThresholdTemperature
+        return this.current(this.Thermostat.HeatingThresholdTemperature)
       })
       .onSet(this.setHeatingThresholdTemperature.bind(this))
 
     this.Thermostat.Service
       .getCharacteristic(this.hap.Characteristic.CoolingThresholdTemperature)
       .onGet(() => {
-        return this.Thermostat.CoolingThresholdTemperature
+        return this.current(this.Thermostat.CoolingThresholdTemperature)
       })
       .onSet(this.setCoolingThresholdTemperature.bind(this))
 
     this.Thermostat.Service
       .getCharacteristic(this.hap.Characteristic.TargetTemperature)
       .onGet(() => {
-        return this.Thermostat.TargetTemperature
+        return this.current(this.Thermostat.TargetTemperature)
       })
       .onSet(this.setTargetTemperature.bind(this))
 
@@ -219,7 +219,7 @@ export class RoomSensorThermostat extends deviceBase {
           minStep: 0.1,
         })
         .onGet(() => {
-          return this.HumiditySensor!.CurrentRelativeHumidity
+          return this.current(this.HumiditySensor!.CurrentRelativeHumidity)
         })
     } else {
       this.debugLog(`Thermostat: ${accessory.displayName} Humidity Sensor Service Not Added`)
@@ -393,11 +393,12 @@ export class RoomSensorThermostat extends deviceBase {
       }
       await this.parseStatus()
       await this.updateHomeKitCharacteristics()
+      this.statusReceived('refreshStatus')
     } catch (e: any) {
       const action = 'refreshStatus'
       this.retry(action, attempt, next => this.refreshStatus(next), () => this.thermostatUpdateInProgress)
       this.resideoAPIError(e, action)
-      this.apiError(e)
+      this.statusFailed(action, attempt, e)
     }
   }
 
@@ -413,11 +414,12 @@ export class RoomSensorThermostat extends deviceBase {
       // is still on its way to Resideo
       this.parseSensorStatus()
       await this.updateHomeKitCharacteristics()
+      this.statusReceived('refreshSensorStatus')
     } catch (e: any) {
       const action = 'refreshSensorStatus'
       this.retry(action, attempt, next => this.refreshSensorStatus(next), () => this.thermostatUpdateInProgress)
       this.resideoAPIError(e, action)
-      this.apiError(e)
+      this.statusFailed(action, attempt, e)
     }
   }
 
@@ -633,7 +635,7 @@ export class RoomSensorThermostat extends deviceBase {
   async apiError(e: any): Promise<void> {
     this.Thermostat.Service.updateCharacteristic(this.hap.Characteristic.TemperatureDisplayUnits, e)
     this.Thermostat.Service.updateCharacteristic(this.hap.Characteristic.CurrentTemperature, e)
-    this.Thermostat.Service.updateCharacteristic(this.hap.Characteristic.CurrentRelativeHumidity, e)
+    this.HumiditySensor?.Service.updateCharacteristic(this.hap.Characteristic.CurrentRelativeHumidity, e)
     this.Thermostat.Service.updateCharacteristic(this.hap.Characteristic.TargetTemperature, e)
     this.Thermostat.Service.updateCharacteristic(this.hap.Characteristic.HeatingThresholdTemperature, e)
     this.Thermostat.Service.updateCharacteristic(this.hap.Characteristic.CoolingThresholdTemperature, e)

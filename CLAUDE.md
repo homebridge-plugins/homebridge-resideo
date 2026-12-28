@@ -42,7 +42,7 @@ Discovery walks `/v2/locations` then `/v2/devices` per location. The `deviceClas
 - `LeakSensor` (`leaksensors.ts`) — WiFi leak & freeze detectors
 - `Valve` (`valve.ts`) — `ShutoffValve` device class
 
-Discovery runs again when it fails (`findDevices`), waiting longer each time. `setUpOnce` keeps devices which are done from being set up twice. Until its device class is created, a restored accessory says "No Response" (`src/no-response.ts`).
+Discovery runs again when it fails (`findDevices`), waiting longer each time. `setUpOnce` keeps devices which are done from being set up twice. Until its device class is created, a restored accessory says "No Response" (`src/no-response.ts`). It says so again after `MAX_FAILED_POLLS` failed status requests in a row (`statusFailed` in `device.ts`), so every `onGet` returns its value through `this.current()`.
 
 Devices can be published as external accessories via per-device `external` config — never pass external accessories to `api.updatePlatformAccessories`.
 

@@ -80,7 +80,7 @@ export class LeakSensor extends deviceBase {
       .setCharacteristic(this.hap.Characteristic.ChargingState, this.hap.Characteristic.ChargingState.NOT_CHARGEABLE)
       .getCharacteristic(this.hap.Characteristic.BatteryLevel)
       .onGet(() => {
-        return this.Battery.BatteryLevel
+        return this.current(this.Battery.BatteryLevel)
       })
 
     // Initialize Leak Sensor Service
@@ -112,13 +112,13 @@ export class LeakSensor extends deviceBase {
         .setCharacteristic(this.hap.Characteristic.Name, this.LeakSensor.Name)
         .getCharacteristic(this.hap.Characteristic.StatusActive)
         .onGet(() => {
-          return this.LeakSensor!.StatusActive
+          return this.current(this.LeakSensor!.StatusActive)
         })
 
       this.LeakSensor.Service
         .getCharacteristic(this.hap.Characteristic.LeakDetected)
         .onGet(() => {
-          return this.LeakSensor!.LeakDetected
+          return this.current(this.LeakSensor!.LeakDetected)
         })
     }
 
@@ -155,7 +155,7 @@ export class LeakSensor extends deviceBase {
           minStep: 0.1,
         })
         .onGet(async () => {
-          return this.TemperatureSensor!.CurrentTemperature
+          return this.current(this.TemperatureSensor!.CurrentTemperature)
         })
     }
 
@@ -192,7 +192,7 @@ export class LeakSensor extends deviceBase {
           minStep: 0.1,
         })
         .onGet(() => {
-          return this.HumiditySensor!.CurrentRelativeHumidity
+          return this.current(this.HumiditySensor!.CurrentRelativeHumidity)
         })
     } else {
       this.debugLog(`${device.deviceClass} ${accessory.displayName} Humidity Sensor Service Not Added`)
@@ -298,11 +298,12 @@ export class LeakSensor extends deviceBase {
       }
       await this.parseStatus()
       await this.updateHomeKitCharacteristics()
+      this.statusReceived('refreshStatus')
     } catch (e: any) {
       const action = 'refreshStatus'
       this.retry(action, attempt, next => this.refreshStatus(next), () => this.SensorUpdateInProgress)
       this.resideoAPIError(e, action)
-      this.apiError(e)
+      this.statusFailed(action, attempt, e)
     }
   }
 

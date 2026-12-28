@@ -50,12 +50,12 @@ export class Valve extends deviceBase {
       .setCharacteristic(this.hap.Characteristic.Name, this.Valve.Name)
       .setCharacteristic(this.hap.Characteristic.ValveType, this.valveType)
       .getCharacteristic(this.hap.Characteristic.Active)
-      .onGet(() => this.Valve.Active)
+      .onGet(() => this.current(this.Valve.Active))
       .onSet(this.setActive.bind(this))
 
     this.Valve.Service
       .getCharacteristic(this.hap.Characteristic.InUse)
-      .onGet(() => this.Valve.InUse)
+      .onGet(() => this.current(this.Valve.InUse))
 
     this.refreshStatus()
 
@@ -94,11 +94,12 @@ export class Valve extends deviceBase {
       this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} (refreshStatus) device: ${JSON.stringify(device)}`)
       await this.parseStatus(device as resideoDevice & devicesConfig)
       await this.updateHomeKitCharacteristics()
+      this.statusReceived('refreshStatus')
     } catch (e: any) {
       const action = 'refreshStatus'
       this.retry(action, attempt, next => this.refreshStatus(next), () => this.changes.busy)
       await this.resideoAPIError(e, action)
-      this.apiError(e)
+      this.statusFailed(action, attempt, e)
     }
   }
 

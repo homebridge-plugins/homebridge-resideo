@@ -40,6 +40,7 @@ function thermostat() {
   const post = vi.fn().mockResolvedValue({ data: {} })
   const tstat = Object.create(Thermostats.prototype) as Thermostats & Record<string, any>
   Object.assign(tstat, {
+    failedPolls: new Map(),
     accessory: { displayName: 'Hoth' },
     device: structuredClone(fromConfig),
     location: { locationID: 1 },
@@ -89,6 +90,7 @@ describe('a room sensor thermostat refreshing its status (#949)', () => {
   it('keeps its own settings from the config', async () => {
     const sensor = Object.create(RoomSensorThermostat.prototype) as RoomSensorThermostat & Record<string, any>
     Object.assign(sensor, {
+      failedPolls: new Map(),
       accessory: { displayName: 'Hoth Bedroom' },
       device: structuredClone(fromConfig),
       location: { locationID: 1 },
@@ -120,6 +122,7 @@ describe('a room sensor thermostat making the thermostat follow its room', () =>
     const put = vi.fn().mockResolvedValue({ data: {} })
     const sensor = Object.create(RoomSensorThermostat.prototype) as RoomSensorThermostat & Record<string, any>
     Object.assign(sensor, {
+      failedPolls: new Map(),
       accessory: { displayName: 'Bedroom' },
       device: {
         deviceID: 'LCC-9',
@@ -186,6 +189,7 @@ describe('a room sensor thermostat refreshing its room', () => {
     }
     const tstat = Object.create(RoomSensorThermostat.prototype) as RoomSensorThermostat & Record<string, any>
     Object.assign(tstat, {
+      failedPolls: new Map(),
       accessory: { displayName: 'Bedroom' },
       device: {
         deviceID: 'LCC-9',

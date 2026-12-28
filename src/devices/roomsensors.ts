@@ -89,7 +89,7 @@ export class RoomSensors extends deviceBase {
       .setCharacteristic(this.hap.Characteristic.ChargingState, this.hap.Characteristic.ChargingState.NOT_CHARGEABLE)
       .getCharacteristic(this.hap.Characteristic.BatteryLevel)
       .onGet(() => {
-        return this.Battery.BatteryLevel
+        return this.current(this.Battery.BatteryLevel)
       })
 
     // Initialize Occupancy Sensor Service
@@ -153,7 +153,7 @@ export class RoomSensors extends deviceBase {
           minStep: 0.1,
         })
         .onGet(async () => {
-          return this.TemperatureSensor!.CurrentTemperature
+          return this.current(this.TemperatureSensor!.CurrentTemperature)
         })
     }
 
@@ -190,7 +190,7 @@ export class RoomSensors extends deviceBase {
           minStep: 0.1,
         })
         .onGet(() => {
-          return this.HumiditySensor!.CurrentRelativeHumidity
+          return this.current(this.HumiditySensor!.CurrentRelativeHumidity)
         })
     }
 
@@ -267,11 +267,12 @@ export class RoomSensors extends deviceBase {
       this.sensorAccessory = roomsensors[this.roomId][this.accessoryId]
       await this.parseStatus()
       await this.updateHomeKitCharacteristics()
+      this.statusReceived('refreshStatus')
     } catch (e: any) {
       const action = 'refreshStatus'
       this.retry(action, attempt, next => this.refreshStatus(next), () => this.SensorUpdateInProgress)
       this.resideoAPIError(e, action)
-      this.apiError(e)
+      this.statusFailed(action, attempt, e)
     }
   }
 

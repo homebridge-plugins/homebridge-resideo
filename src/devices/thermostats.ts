@@ -117,7 +117,7 @@ export class Thermostats extends deviceBase {
           : this.hap.Characteristic.TemperatureDisplayUnits.FAHRENHEIT
         accessory.context.TemperatureDisplayUnits = this.Thermostat.TemperatureDisplayUnits
         this.debugLog(`${this.device.deviceClass} ${accessory.displayName} TemperatureDisplayUnits: ${this.Thermostat.TemperatureDisplayUnits}`)
-        return this.Thermostat.TemperatureDisplayUnits
+        return this.current(this.Thermostat.TemperatureDisplayUnits)
       })
       .onSet(this.setTemperatureDisplayUnits.bind(this))
 
@@ -137,7 +137,7 @@ export class Thermostats extends deviceBase {
             minStep: 0.1,
           })
           .onGet(() => {
-            return this.Thermostat.TargetTemperature
+            return this.current(this.Thermostat.TargetTemperature)
           })
         this.debugWarnLog(`${device.deviceClass} ${accessory.displayName} (HEAT) Min Heat Setpoint: ${device.minHeatSetpoint}. Max Heat Setpoint: ${device.maxHeatSetpoint} TemperatureDisplayUnits: ${this.Thermostat.TemperatureDisplayUnits}`)
       } else {
@@ -150,7 +150,7 @@ export class Thermostats extends deviceBase {
             minStep: 0.1,
           })
           .onGet(() => {
-            return this.Thermostat.TargetTemperature
+            return this.current(this.Thermostat.TargetTemperature)
           })
         this.debugWarnLog(`${device.deviceClass} ${accessory.displayName} (NOT HEAT) Min Heat Setpoint: ${device.minHeatSetpoint}. Max Heat Setpoint: ${device.maxHeatSetpoint} TemperatureDisplayUnits: ${this.Thermostat.TemperatureDisplayUnits}`)
       }
@@ -182,28 +182,28 @@ export class Thermostats extends deviceBase {
         validValues: TargetState,
       })
       .onGet(() => {
-        return this.Thermostat.TargetHeatingCoolingState
+        return this.current(this.Thermostat.TargetHeatingCoolingState)
       })
       .onSet(this.setTargetHeatingCoolingState.bind(this))
 
     this.Thermostat.Service
       .getCharacteristic(this.hap.Characteristic.HeatingThresholdTemperature)
       .onGet(() => {
-        return this.Thermostat.HeatingThresholdTemperature
+        return this.current(this.Thermostat.HeatingThresholdTemperature)
       })
       .onSet(this.setHeatingThresholdTemperature.bind(this))
 
     this.Thermostat.Service
       .getCharacteristic(this.hap.Characteristic.CoolingThresholdTemperature)
       .onGet(() => {
-        return this.Thermostat.CoolingThresholdTemperature
+        return this.current(this.Thermostat.CoolingThresholdTemperature)
       })
       .onSet(this.setCoolingThresholdTemperature.bind(this))
 
     this.Thermostat.Service
       .getCharacteristic(this.hap.Characteristic.TargetTemperature)
       .onGet(() => {
-        return this.Thermostat.TargetTemperature
+        return this.current(this.Thermostat.TargetTemperature)
       })
       .onSet(this.setTargetTemperature.bind(this))
 
@@ -236,14 +236,14 @@ export class Thermostats extends deviceBase {
         .setCharacteristic(this.hap.Characteristic.Name, this.Fan.Name)
         .getCharacteristic(this.hap.Characteristic.Active)
         .onGet(() => {
-          return this.Fan!.Active
+          return this.current(this.Fan!.Active)
         })
         .onSet(this.setActive.bind(this))
 
       this.Fan.Service
         .getCharacteristic(this.hap.Characteristic.TargetFanState)
         .onGet(() => {
-          return this.Fan!.TargetFanState
+          return this.current(this.Fan!.TargetFanState)
         })
         .onSet(this.setTargetFanState.bind(this))
     } else {
@@ -283,7 +283,7 @@ export class Thermostats extends deviceBase {
           minStep: 0.1,
         })
         .onGet(() => {
-          return this.HumiditySensor!.CurrentRelativeHumidity
+          return this.current(this.HumiditySensor!.CurrentRelativeHumidity)
         })
     } else {
       this.debugLog(`${device.deviceClass} ${accessory.displayName} Humidity Sensor Service Not Added`)
@@ -532,11 +532,12 @@ export class Thermostats extends deviceBase {
       this.roomPriorityStatus = roomPriorityStatus
       await this.parseStatus()
       await this.updateHomeKitCharacteristics()
+      this.statusReceived('refreshStatus')
     } catch (e: any) {
       const action = 'refreshStatus'
       this.retry(action, attempt, next => this.refreshStatus(next), () => this.thermostatUpdateInProgress)
       this.resideoAPIError(e, action)
-      this.apiError(e)
+      this.statusFailed(action, attempt, e)
     }
   }
 

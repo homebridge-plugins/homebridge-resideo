@@ -2,7 +2,7 @@
  *
  * device.ts: homebridge-resideo.
  */
-import type { API, HAP, Logging, PlatformAccessory } from 'homebridge'
+import type { API, CharacteristicValue, HAP, Logging, PlatformAccessory } from 'homebridge'
 import type { Subscription } from 'rxjs'
 
 import type { ResideoPlatform } from '../Platform.HAP.js'
@@ -11,8 +11,8 @@ import type { devicesConfig, location, resideoDevice, ResideoPlatformConfig, sen
 import { interval } from 'rxjs'
 import { skipWhile, take } from 'rxjs/operators'
 
-import { endNoResponse } from '../no-response.js'
-import { formatFirmwareVersion, MAX_TIMER_MS, safeTimerMs } from '../utils.js'
+import { endNoResponse, noResponse } from '../no-response.js'
+import { formatFirmwareVersion, MAX_FAILED_POLLS, MAX_TIMER_MS, safeTimerMs } from '../utils.js'
 
 // Devices keep their controlling class instance on the accessory itself,
 // the same pattern as the other plugins in this org
@@ -32,6 +32,9 @@ export abstract class deviceBase {
   /** The retry which is waiting, by what it does again */
   private readonly retries = new Map<string, Subscription>()
   private stopped = false
+  /** How often each status request failed since its last good answer */
+  private readonly failedPolls = new Map<string, number>()
+  private hasStatus = false
 
   /** Register a subscription so it is torn down on shutdown. */
   protected track(subscription: Subscription): Subscription {
@@ -64,6 +67,46 @@ export abstract class deviceBase {
         await again(attempt + 1)
       })))
   }
+
+  /** Resideo answered a status request, so what this device shows is right again */
+  protected statusReceived(action: string): void {
+    this.hasStatus = true
+    this.failedPolls.delete(action)
+  }
+
+  /** A status request failed. Its retries belong to the same poll, so they do not count. */
+  protected statusFailed(action: string, attempt: number, error: Error): void {
+    if (attempt === 0) {
+      this.failedPolls.set(action, (this.failedPolls.get(action) ?? 0) + 1)
+    }
+    if (this.isUnknown) {
+      this.apiError(error)
+    }
+  }
+
+  /**
+   * Whether the values are too old to show. One failed poll is not enough, but
+   * before the first good answer there are only the values of the last run.
+   */
+  private get isUnknown(): boolean {
+    const failed = Math.max(0, ...this.failedPolls.values())
+    return failed >= MAX_FAILED_POLLS || (failed > 0 && !this.hasStatus)
+  }
+
+  /**
+   * What an onGet handler answers. HomeKit only shows "No Response" when the
+   * handler throws: an error given to updateCharacteristic is lost at the next
+   * read. Without this a leak detector would say "no leak" for a whole outage.
+   */
+  protected current(value: CharacteristicValue): CharacteristicValue {
+    if (this.isUnknown) {
+      throw noResponse(this.hap)
+    }
+    return value
+  }
+
+  /** Show an error for every value which has no onGet handler */
+  protected abstract apiError(e: any): Promise<void>
 
   /** Stop everything this device started. Called by the platform on shutdown. */
   public shutdown(): void {
