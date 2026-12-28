@@ -236,7 +236,8 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
       this.debugLog(`Got access token: ${this.config.credentials!.accessToken ? 'yes' : 'no'}`)
       // check if the refresh token has changed
       if (result.refresh_token !== this.config.credentials!.refreshToken) {
-        this.debugLog(`New refresh token: ${result.refresh_token}`)
+        // Never the token itself: people share their debug log when they ask for help
+        this.debugLog('Resideo gave a new refresh token')
         await this.updateRefreshToken(result.refresh_token)
       }
 

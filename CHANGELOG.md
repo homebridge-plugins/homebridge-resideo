@@ -1,3 +1,9 @@
+## v3.3.1 (Pending Release)
+
+### Changed
+
+- fix: keep the new refresh token out of the debug log
+
 ## v3.3.0 (2026-12-27)
 
 ### Changed

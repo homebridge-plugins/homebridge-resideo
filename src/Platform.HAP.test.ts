@@ -102,6 +102,27 @@ describe('resideoPlatform', () => {
     expect(platform.config.credentials?.refreshToken).toBe('newRefreshToken')
   })
 
+  it('should not write the tokens to the log', async () => {
+    vi.spyOn(platform.httpClient, 'post').mockResolvedValue({
+      data: {
+        access_token: 'newAccessToken',
+        refresh_token: 'newRefreshToken',
+      },
+      status: 200,
+      headers: {},
+    })
+
+    await platform.refreshAccessToken()
+
+    const logged = JSON.stringify([
+      log.info,
+      log.warn,
+      log.error,
+      log.debug,
+    ].flatMap(level => vi.mocked(level).mock.calls))
+    expect(logged).not.toMatch(/newAccessToken|newRefreshToken|testRefreshToken|testConsumer/)
+  })
+
   it('should discover locations', async () => {
     const mockLocations = [
       { locationID: '1', name: 'Location 1', devices: [] },
