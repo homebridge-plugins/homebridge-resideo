@@ -3,6 +3,7 @@
 ### Changed
 
 - fix: keep the new refresh token out of the debug log
+- fix: keep the api key out of the log when resideo sends an unreadable answer
 
 ## v3.3.0 (2026-12-27)
 

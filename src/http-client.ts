@@ -123,7 +123,11 @@ export class NativeHttpClient implements HttpClient {
                 headers: res.headers,
               })
             } catch {
-              reject(new Error(`Failed to parse response from ${target.toString()}`))
+              // Only the path: the query has the API key in it, and this message
+              // ends up in the normal log
+              const error = new Error(`Failed to parse response from ${target.origin}${target.pathname} (status code ${status})`) as Error & { status?: number }
+              error.status = status
+              reject(error)
             }
           })
         },
