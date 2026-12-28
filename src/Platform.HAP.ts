@@ -18,7 +18,7 @@ import type {
   T9groups,
 } from './settings.js'
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { stringify } from 'node:querystring'
 
 import { LeakSensor } from './devices/leaksensors.js'
@@ -28,6 +28,7 @@ import { Thermostats } from './devices/thermostats.js'
 import { Valve } from './devices/valve.js'
 import { NativeHttpClient } from './http-client.js'
 import { showNoResponse } from './no-response.js'
+import { replaceFile } from './replace-file.js'
 import {
   DeviceURL,
   LocationURL,
@@ -317,7 +318,7 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
       }
 
       pluginConfig.credentials.refreshToken = newRefreshToken
-      writeFileSync(this.api.user.configPath(), JSON.stringify(currentConfig, null, 4))
+      replaceFile(this.api.user.configPath(), JSON.stringify(currentConfig, null, 4))
       this.debugLog('Homebridge config.json has been updated with new refresh token.')
     } catch (e: any) {
       this.action = 'refresh token in config'
