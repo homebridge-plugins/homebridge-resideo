@@ -7,6 +7,7 @@
 - fix: stop at the max retries during an outage, and stop all retries on shutdown
 - fix: keep homebridge running when a fan or room priority change fails again
 - fix: keep homebridge running when resideo sends a status with missing values
+- fix: stop waiting for an answer from resideo after 30 seconds
 
 ## v3.3.0 (2026-12-27)
 

@@ -2,6 +2,9 @@ import { Buffer } from 'node:buffer'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 
+/** How long Resideo can stay silent before a request fails */
+const TIMEOUT_MS = 30000
+
 export interface HttpRequestConfig {
   headers?: Record<string, string>
   params?: Record<string, string | number | boolean | null | undefined>
@@ -11,6 +14,7 @@ export interface HttpRequestConfig {
   }
   data?: unknown
   responseType?: 'json' | 'text'
+  timeout?: number
 }
 
 export interface HttpResponse<T = unknown> {
@@ -72,6 +76,7 @@ export class NativeHttpClient implements HttpClient {
       headers['Content-Length'] = String(Buffer.byteLength(body))
     }
 
+    const timeout = merged.timeout ?? TIMEOUT_MS
     return await new Promise<HttpResponse<T>>((resolve, reject) => {
       const req = (target.protocol === 'https:'
         ? httpsRequest
@@ -80,6 +85,7 @@ export class NativeHttpClient implements HttpClient {
         {
           method,
           headers,
+          timeout,
         },
         (res) => {
           const chunks: Buffer[] = []
@@ -135,6 +141,11 @@ export class NativeHttpClient implements HttpClient {
 
       req.on('error', (error) => {
         reject(error)
+      })
+
+      // Node.js itself waits for ever, and only says that it was silent
+      req.on('timeout', () => {
+        req.destroy(new Error(`No answer from ${target.origin}${target.pathname} within ${timeout / 1000} seconds`))
       })
 
       if (body) {

@@ -47,3 +47,14 @@ describe('an answer which is not json', () => {
     })
   })
 })
+
+describe('a server which never answers', () => {
+  it('gives an error instead of waiting for ever', async () => {
+    const server = createServer(() => {})
+    close = () => server.close()
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v2/locations`
+
+    await expect(new NativeHttpClient().get(url, { timeout: 50 })).rejects.toThrow('/v2/locations within 0.05 seconds')
+  })
+})
