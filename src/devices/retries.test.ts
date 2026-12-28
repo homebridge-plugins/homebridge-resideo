@@ -3,6 +3,8 @@
  * tests real HomeKit accessories */
 import type { ResideoPlatform } from '../Platform.HAP.js'
 
+import process from 'node:process'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HomebridgeAPI } from '../../node_modules/homebridge/dist/api.js'
@@ -52,8 +54,11 @@ const group = { id: 0 } as any
 
 type Device = LeakSensor | RoomSensors | RoomSensorThermostat | Thermostats | Valve
 
-const builders: Record<string, (platform: ResideoPlatform, accessory: any) => Device> = {
-  'thermostat': (platform, accessory) => new Thermostats(platform, accessory, location, structuredClone(thermostat) as any),
+const builders: Record<string, (platform: ResideoPlatform, accessory: any, own: object) => Device> = {
+  'thermostat': (platform, accessory, own) => new Thermostats(platform, accessory, location, {
+    ...structuredClone(thermostat),
+    ...own,
+  } as any),
   'leak sensor': (platform, accessory) => new LeakSensor(platform, accessory, location, { ...settings, deviceClass: 'LeakDetector' } as any),
   'room sensor': (platform, accessory) => new RoomSensors(platform, accessory, location, structuredClone(thermostat) as any, sensor, group),
   'room sensor thermostat': (platform, accessory) => new RoomSensorThermostat(platform, accessory, location, structuredClone(thermostat) as any, sensor, group),
@@ -63,7 +68,7 @@ const builders: Record<string, (platform: ResideoPlatform, accessory: any) => De
 let device: Device | undefined
 
 /** A device while Resideo cannot be reached, and every request it makes */
-async function duringOutage(name: string) {
+async function duringOutage(name: string, own: object = {}) {
   const api = new HomebridgeAPI()
   const refused = async () => {
     await new Promise(resolve => setTimeout(resolve, 10))
@@ -71,6 +76,7 @@ async function duringOutage(name: string) {
   }
   const get = vi.fn(refused)
   const post = vi.fn(refused)
+  const put = vi.fn(refused)
   const platform = {
     api,
     config: { options: {} },
@@ -80,7 +86,7 @@ async function duringOutage(name: string) {
     httpClient: {
       get,
       post,
-      put: vi.fn(refused),
+      put,
     },
     getCurrentSensorData: get,
     refreshAccessToken: vi.fn(),
@@ -88,9 +94,14 @@ async function duringOutage(name: string) {
   const accessory = new api.platformAccessory(name, api.hap.uuid.generate(name))
   accessory.context.model = 'Test'
   accessory.context.deviceID = 'device-1'
-  device = builders[name](platform, accessory)
+  device = builders[name](platform, accessory, own)
   await vi.advanceTimersByTimeAsync(20)
-  return { device: device as any, get, post }
+  return {
+    device: device as any,
+    get,
+    post,
+    put,
+  }
 }
 
 beforeEach(() => {
@@ -154,5 +165,57 @@ describe.each(['thermostat', 'room sensor thermostat'])('a change of a %s with r
 
     expect(post).toHaveBeenCalledTimes(1)
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+// Node.js ends Homebridge for an error in a promise which nothing waits for
+describe('a change of a thermostat which fails again and again', () => {
+  const unhandled = vi.fn()
+
+  beforeEach(() => {
+    unhandled.mockClear()
+    process.on('unhandledRejection', unhandled)
+  })
+
+  afterEach(() => {
+    process.off('unhandledRejection', unhandled)
+  })
+
+  /** Let node.js report the promises nothing waited for */
+  const settle = async () => {
+    vi.useRealTimers()
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+
+  it('does not stop Homebridge for the fan', async () => {
+    const { device, post } = await duringOutage('thermostat')
+
+    await device.setTargetFanState(1)
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+
+    expect(post).toHaveBeenCalledTimes(4)
+    await settle()
+    expect(unhandled).not.toHaveBeenCalled()
+  })
+
+  it('does not stop Homebridge for the room priority', async () => {
+    const { device, put } = await duringOutage('thermostat', {
+      inBuiltSensorState: { roomId: 5 },
+      thermostat: {
+        roompriority: { deviceType: 'Thermostat', priorityType: 'PickARoom' },
+      },
+    })
+    device.roomPriorityStatus = {
+      currentPriority: {
+        selectedRooms: [0],
+      },
+    }
+
+    device.doRoomUpdate.next()
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+
+    expect(put).toHaveBeenCalledTimes(4)
+    await settle()
+    expect(unhandled).not.toHaveBeenCalled()
   })
 })

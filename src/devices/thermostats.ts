@@ -347,23 +347,7 @@ export class Thermostats extends deviceBase {
           debounceTime(this.devicePushRate * 500),
         )
         .subscribe(async () => {
-          try {
-            await this.pushRoomChanges()
-          } catch (e: any) {
-            const action = 'pushRoomChanges'
-            if (this.device.retry) {
-              // Refresh the status from the API
-              interval(this.deviceDelayBetweenRetries)
-                .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-                .pipe(take(this.deviceMaxRetries))
-                .subscribe(async () => {
-                  await this.pushRoomChanges()
-                })
-            }
-            this.resideoAPIError(e, action)
-            this.platform.refreshAccessToken()
-            this.apiError(e)
-          }
+          await this.pushOrRetry('pushRoomChanges')
           this.roomUpdateInProgress = false
           // Refresh the status from the API
           this.track(interval(this.deviceDelayBetweenRetries)
@@ -408,23 +392,7 @@ export class Thermostats extends deviceBase {
           debounceTime(this.devicePushRate * 1000),
         )
         .subscribe(async () => {
-          try {
-            await this.pushFanChanges()
-          } catch (e: any) {
-            const action = 'pushFanChanges'
-            if (this.device.retry) {
-              // Refresh the status from the API
-              interval(this.deviceDelayBetweenRetries)
-                .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-                .pipe(take(this.deviceMaxRetries))
-                .subscribe(async () => {
-                  await this.pushFanChanges()
-                })
-            }
-            this.resideoAPIError(e, action)
-            this.platform.refreshAccessToken()
-            this.apiError(e)
-          }
+          await this.pushOrRetry('pushFanChanges')
           this.fanUpdateInProgress = false
           // Refresh the status from the API
           this.track(interval(this.deviceDelayBetweenRetries)
@@ -434,6 +402,21 @@ export class Thermostats extends deviceBase {
               await this.refreshStatus()
             }))
         })
+    }
+  }
+
+  /**
+   * Send a change to Resideo. A failure must not get out of here: nothing waits
+   * for a retry, so that would stop Homebridge.
+   */
+  private async pushOrRetry(action: 'pushFanChanges' | 'pushRoomChanges', attempt = 0): Promise<void> {
+    try {
+      await this[action]()
+    } catch (e: any) {
+      this.retry(action, attempt, next => this.pushOrRetry(action, next), () => this.thermostatUpdateInProgress)
+      this.resideoAPIError(e, action)
+      this.platform.refreshAccessToken()
+      this.apiError(e)
     }
   }
 
