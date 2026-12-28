@@ -765,6 +765,16 @@
         "options.allowInvalidCharacters",
         "options.convertUnits"
       ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Matter Settings",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        "options.preferMatter",
+        "options.enableMatter"
+      ]
     }
   ]
 }

@@ -18,7 +18,7 @@ interface JsonSchema {
   items?: JsonSchema
 }
 
-const schemaFile = JSON.parse(readFileSync(new URL('../config.schema.json', import.meta.url), 'utf8')) as { schema: JsonSchema }
+const schemaFile = JSON.parse(readFileSync(new URL('../config.schema.json', import.meta.url), 'utf8')) as { schema: JsonSchema, layout: unknown }
 const validator = new Ajv({ strict: false, allErrors: true }).compile(schemaFile.schema)
 
 /**
@@ -118,5 +118,13 @@ describe('config.schema.json as the config UI sees it', () => {
         ],
       },
     })).toEqual([])
+  })
+
+  it('has every option in the form, as the ui leaves out the ones the layout does not name', () => {
+    const layout = JSON.stringify(schemaFile.layout)
+    const missing = Object.keys(schemaFile.schema.properties!.options.properties!)
+      .filter(option => !layout.includes(`"options.${option}"`))
+
+    expect(missing).toEqual([])
   })
 })
