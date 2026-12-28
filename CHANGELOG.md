@@ -8,6 +8,7 @@
 - fix: keep homebridge running when a fan or room priority change fails again
 - fix: keep homebridge running when resideo sends a status with missing values
 - fix: stop waiting for an answer from resideo after 30 seconds
+- fix: look for the devices again when resideo cannot be reached at start
 
 ## v3.3.0 (2026-12-27)
 

@@ -42,6 +42,8 @@ Discovery walks `/v2/locations` then `/v2/devices` per location. The `deviceClas
 - `LeakSensor` (`leaksensors.ts`) — WiFi leak & freeze detectors
 - `Valve` (`valve.ts`) — `ShutoffValve` device class
 
+Discovery runs again when it fails (`findDevices`), waiting longer each time. `setUpOnce` keeps devices which are done from being set up twice.
+
 Devices can be published as external accessories via per-device `external` config — never pass external accessories to `api.updatePlatformAccessories`.
 
 ### Logging

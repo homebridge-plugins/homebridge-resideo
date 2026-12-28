@@ -35,6 +35,12 @@ import {
   TokenURL,
 } from './settings.js'
 
+/** The first wait before looking for the devices again. It doubles each time, up to the longest. */
+const DISCOVERY_RETRY_MS = 30 * 1000
+const DISCOVERY_RETRY_MAX_MS = 5 * 60 * 1000
+/** The wait after Resideo said no, as asking again soon does not help then */
+const DISCOVERY_RETRY_REFUSED_MS = 10 * 60 * 1000
+
 export class ResideoPlatform implements DynamicPlatformPlugin {
   public accessories: PlatformAccessory[] = []
   /** Matter accessories from the last run, by UUID */
@@ -45,6 +51,13 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
   public config!: ResideoPlatformConfig
   public sensorData = []
   refreshInterval: any
+  private tokenRequest?: Promise<void>
+  private discoveryTimer?: ReturnType<typeof setTimeout>
+  /** The devices and rooms which are done, for when the plugin has to look again */
+  private readonly alreadySetUp = new Set<string>()
+  /** Whether Resideo said no, instead of not being reached */
+  private refused = false
+  private stopped = false
   locations?: locations
   sensorAccessory!: sensorAccessory
   firmware!: accessoryAttribute['softwareRevision']
@@ -105,6 +118,8 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
     // this the intervals kept calling the Resideo API while the bridge was tearing
     // down, and held the process open until they were killed.
     this.api.on('shutdown', () => {
+      this.stopped = true
+      clearTimeout(this.discoveryTimer)
       if (this.refreshInterval) {
         clearInterval(this.refreshInterval)
         this.refreshInterval = undefined
@@ -114,22 +129,40 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
 
     this.api.on('didFinishLaunching', async () => {
       this.debugLog('Executed didFinishLaunching callback')
-      await this.refreshAccessToken()
-      if (this.config.credentials?.accessToken) {
-        // Presence only. Printing the token means anyone who turns on debug to
-        // troubleshoot - exactly when this fires - and then pastes their log into
-        // a GitHub issue publishes a working credential (see #927).
-        this.debugLog(`accessToken: ${this.config.credentials?.accessToken ? 'set' : 'not set'}`)
-        try {
-          this.discoverDevices()
-        } catch (e: any) {
-          this.action = 'Discover Device'
-          this.apiError(e)
-        }
-      } else {
-        this.errorLog('Missing Access Token. Re-Link Your Resideo Account.')
-      }
+      await this.findDevices()
     })
+  }
+
+  /**
+   * Look for the devices, and look again later when that fails. After a power cut
+   * the internet can come back minutes after Homebridge.
+   */
+  private async findDevices(attempt = 0): Promise<void> {
+    this.refused = false
+    await this.refreshAccessToken()
+    if (this.stopped) {
+      return
+    }
+    // Presence only. Printing the token means anyone who turns on debug to
+    // troubleshoot - exactly when this fires - and then pastes their log into
+    // a GitHub issue publishes a working credential (see #927).
+    this.debugLog(`accessToken: ${this.config.credentials?.accessToken ? 'set' : 'not set'}`)
+    if (this.config.credentials?.accessToken && await this.discoverDevices()) {
+      return
+    }
+    if (this.stopped) {
+      return
+    }
+    if (this.refused) {
+      this.errorLog('Resideo refused the request. If this keeps happening, link your Resideo account again in the plugin settings.')
+    }
+    const delay = this.refused
+      ? DISCOVERY_RETRY_REFUSED_MS
+      : Math.min(DISCOVERY_RETRY_MS * 2 ** attempt, DISCOVERY_RETRY_MAX_MS)
+    this.warnLog(`Could not get all your devices from Resideo, trying again in ${delay / 1000} seconds.`)
+    // Looking again starts with a new access token, so the timer for it can wait
+    clearInterval(this.refreshInterval)
+    this.discoveryTimer = setTimeout(() => this.findDevices(attempt + 1), delay)
   }
 
   configureAccessory(accessory: PlatformAccessory) {
@@ -198,51 +231,64 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
   }
 
   async refreshAccessToken() {
-    if (this.refreshInterval) {
-      clearInterval(this.refreshInterval)
-    }
-    this.refreshInterval = setInterval(async () => this.getAccessToken(), (1800 / 3) * 1000)
+    clearInterval(this.refreshInterval)
     await this.getAccessToken()
+    // Another refresh can have started one in the meantime
+    clearInterval(this.refreshInterval)
+    if (!this.stopped) {
+      this.refreshInterval = setInterval(async () => this.getAccessToken(), (1800 / 3) * 1000)
+    }
   }
 
-  async getAccessToken() {
-    try {
-      let result: any
+  /** Get a new access token. Asking while a request is on its way waits for that one. */
+  async getAccessToken(): Promise<void> {
+    this.tokenRequest ??= this.requestAccessToken().finally(() => {
+      this.tokenRequest = undefined
+    })
+    await this.tokenRequest
+  }
 
-      if (this.config.credentials!.consumerSecret && this.config.credentials?.consumerKey && this.config.credentials?.refreshToken) {
-        result = (await this.httpClient.post(
-          TokenURL,
-          stringify({
-            grant_type: 'refresh_token',
-            refresh_token: this.config.credentials.refreshToken,
-          }),
-          {
-            headers: {
-              'Content-Type': 'application/x-www-form-urlencoded',
-            },
-            auth: {
-              username: this.config.credentials.consumerKey,
-              password: this.config.credentials.consumerSecret,
-            },
-            params: {},
-            responseType: 'json',
+  private async requestAccessToken(): Promise<void> {
+    const credentials = this.config.credentials!
+    if (!credentials.consumerSecret || !credentials.consumerKey || !credentials.refreshToken) {
+      this.warnLog('Please re-link your account in the Homebridge UI.')
+      this.refused = true
+      return
+    }
+    try {
+      const result: any = (await this.httpClient.post(
+        TokenURL,
+        stringify({
+          grant_type: 'refresh_token',
+          refresh_token: credentials.refreshToken,
+        }),
+        {
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
           },
-        )).data
-      } else {
-        this.warnLog('Please re-link your account in the Homebridge UI.')
+          auth: {
+            username: credentials.consumerKey,
+            password: credentials.consumerSecret,
+          },
+          params: {},
+          responseType: 'json',
+        },
+      )).data
+      if (!result?.access_token) {
+        throw new Error('Resideo gave no access token')
       }
 
-      this.config.credentials!.accessToken = result.access_token
-      this.debugLog(`Got access token: ${this.config.credentials!.accessToken ? 'yes' : 'no'}`)
-      // check if the refresh token has changed
-      if (result.refresh_token !== this.config.credentials!.refreshToken) {
+      credentials.accessToken = result.access_token
+      this.debugLog('Got access token')
+      // Keep the one we have when Resideo gives none, or no later request can work
+      if (result.refresh_token && result.refresh_token !== credentials.refreshToken) {
         // Never the token itself: people share their debug log when they ask for help
         this.debugLog('Resideo gave a new refresh token')
         await this.updateRefreshToken(result.refresh_token)
+        credentials.refreshToken = result.refresh_token
       }
-
-      this.config.credentials!.refreshToken = result.refresh_token
     } catch (e: any) {
+      this.refused ||= isRefusal(e)
       this.action = 'refresh access token'
       this.apiError(e)
     }
@@ -332,36 +378,67 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  protected async discoverDevices() {
+  /**
+   * Set up every device which is not done yet. Gives whether that is all of them,
+   * so whether there is no need to look again.
+   */
+  protected async discoverDevices(): Promise<boolean> {
+    let complete = true
     try {
       const locations = await this.discoverlocations() as locations ?? []
+      // Homebridge can shut down while Resideo answers
+      if (this.stopped) {
+        return true
+      }
       this.infoLog(`Total Locations Found: ${locations?.length}`)
-      if (locations.length > 0) {
-        for (const location of locations) {
-          this.infoLog(`Total Devices Found at ${location.name}: ${location.devices.length}`)
-          const deviceLists = location.devices
-          const devices = this.config.options?.devices
-            ? this.mergeByDeviceID(deviceLists.map((device) => {
-                const deviceID = String(device.deviceID).trim()
-                this.debugLog(`Device List deviceID: ${deviceID}`)
-                return { ...device, deviceID }
-              }), this.config.options.devices.map((device) => {
-                const deviceID = String(device.deviceID).trim()
-                this.debugLog(`Config deviceID: ${deviceID}`)
-                return { ...device, deviceID }
-              }))
-            : deviceLists.map((v: any) => v)
-          for (const device of devices) {
-            this.debugLog(`Discovered Device with Config: ${JSON.stringify(device)}`)
-            await this.deviceClass(location, device)
+      if (locations.length === 0) {
+        this.debugWarnLog('No locations found.')
+        return false
+      }
+      for (const location of locations) {
+        this.infoLog(`Total Devices Found at ${location.name}: ${location.devices.length}`)
+        const deviceLists = location.devices
+        const devices = this.config.options?.devices
+          ? this.mergeByDeviceID(deviceLists.map((device) => {
+              const deviceID = String(device.deviceID).trim()
+              this.debugLog(`Device List deviceID: ${deviceID}`)
+              return { ...device, deviceID }
+            }), this.config.options.devices.map((device) => {
+              const deviceID = String(device.deviceID).trim()
+              this.debugLog(`Config deviceID: ${deviceID}`)
+              return { ...device, deviceID }
+            }))
+          : deviceLists.map((v: any) => v)
+        for (const device of devices) {
+          this.debugLog(`Discovered Device with Config: ${JSON.stringify(device)}`)
+          if (!await this.deviceClass(location, device)) {
+            complete = false
           }
         }
-        await this.removeLeftoverMatterAccessories()
-      } else {
-        this.debugWarnLog('No locations found.')
       }
+      await this.removeLeftoverMatterAccessories()
     } catch (e: any) {
+      this.refused ||= isRefusal(e)
       this.action = 'Discover Locations'
+      this.apiError(e)
+      return false
+    }
+    return complete
+  }
+
+  /**
+   * Set up a device or a room, only once. One which fails is not tried again, as
+   * that is not about the connection, and does not keep the others from starting.
+   */
+  private async setUpOnce(key: string, setUp: () => Promise<void>): Promise<void> {
+    if (this.stopped || this.alreadySetUp.has(key)) {
+      return
+    }
+    this.alreadySetUp.add(key)
+    try {
+      await setUp()
+    } catch (e: any) {
+      this.action = `set up ${key}`
       this.apiError(e)
     }
   }
@@ -381,56 +458,72 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
     })
   }
 
-  private async deviceClass(location: location, device: resideoDevice & devicesConfig) {
+  /** Gives whether there is no need to look for this device again */
+  private async deviceClass(location: location, device: resideoDevice & devicesConfig): Promise<boolean> {
+    const key = `${device.deviceClass} ${device.deviceID} @ ${location.locationID}`
     switch (device.deviceClass) {
       case 'ShutoffValve':
         this.debugLog(`Discovered ${device.userDefinedDeviceName} ${device.deviceClass} @ ${location.name}`)
-        this.createValve(location, device)
-        break
+        await this.setUpOnce(key, () => this.createValve(location, device))
+        return true
       case 'LeakDetector':
         this.debugLog(`Discovered ${device.userDefinedDeviceName} ${device.deviceClass} @ ${location.name}`)
-        this.createLeak(location, device)
-        break
+        await this.setUpOnce(key, () => this.createLeak(location, device))
+        return true
       case 'Thermostat':
         this.debugLog(`Discovered ${device.userDefinedDeviceName} ${device.deviceClass} (${device.deviceModel}) @ ${location.name}`)
-        await this.createThermostat(location, device)
-        if (device.deviceModel.startsWith('T9')) {
-          try {
-            this.debugLog(`Discovering Room Sensor(s) for ${device.userDefinedDeviceName} ${device.deviceClass} (${device.deviceModel})`)
-            await this.discoverRoomSensors(location, device)
-          } catch (e: any) {
-            this.action = 'Find Room Sensor(s)'
-            this.apiError(e)
-          }
+        await this.setUpOnce(key, () => this.createThermostat(location, device))
+        if (device.deviceModel?.startsWith('T9')) {
+          this.debugLog(`Discovering Room Sensor(s) for ${device.userDefinedDeviceName} ${device.deviceClass} (${device.deviceModel})`)
+          return await this.discoverRoomSensors(location, device)
         }
-        break
+        return true
       default:
         this.infoLog(`Device: ${device.userDefinedDeviceName} with Device Class: ${device.deviceClass} is currently not supported. Submit Feature Requests Here: https://git.io/JURLY`)
+        return true
     }
   }
 
-  private async discoverRoomSensors(location: location, device: resideoDevice & devicesConfig) {
-    this.roomsensordisplaymethod(device)
-    if (device.groups) {
-      this.debugLog(`Discovered ${device.groups.length} Group(s) for ${device.userDefinedDeviceName} ${device.deviceClass} (${device.deviceModel})`)
+  /** Gives whether there is no need to look for these rooms again */
+  private async discoverRoomSensors(location: location, device: resideoDevice & devicesConfig): Promise<boolean> {
+    await this.setUpOnce(`rooms of ${device.deviceID} @ ${location.locationID}`, async () => this.roomsensordisplaymethod(device))
+    if (!device.groups) {
+      return true
+    }
+    const groups: { group: T9groups, rooms: any }[] = []
+    try {
       for (const group of device.groups) {
-        const roomsensors = await this.getCurrentSensorData(location, device, group)
-        for (const accessories of roomsensors) {
-          for (const key in accessories) {
-            const sensorAccessory = accessories[key]
-            if (sensorAccessory.accessoryAttribute?.type?.startsWith('IndoorAirSensor')) {
-              this.debugLog(`Discovered Room Sensor groupId: ${sensorAccessory.roomId}, roomId: ${sensorAccessory.accessoryId}, accessoryId: ${sensorAccessory.accessoryAttribute.name}`)
-              if (sensorAccessory.accessoryAttribute.model === '0') {
-                sensorAccessory.accessoryAttribute.model = '4352'
-              }
-              const roomDevice = this.withRoomSettings(device, sensorAccessory)
-              this.createRoomSensors(location, roomDevice, group, sensorAccessory)
-              this.createRoomSensorThermostat(location, roomDevice, group, sensorAccessory)
+        groups.push({ group, rooms: await this.getCurrentSensorData(location, device, group) })
+      }
+    } catch (e: any) {
+      this.action = 'Find Room Sensor(s)'
+      this.apiError(e)
+      // Some answers stay the same, such as rooms which do not exist
+      if (isRefusal(e) && e.status !== 401 && e.status !== 429) {
+        return true
+      }
+      this.refused ||= isRefusal(e)
+      return false
+    }
+    this.debugLog(`Discovered ${device.groups.length} Group(s) for ${device.userDefinedDeviceName} ${device.deviceClass} (${device.deviceModel})`)
+    for (const { group, rooms } of groups) {
+      for (const accessories of rooms) {
+        for (const id in accessories) {
+          const sensorAccessory = accessories[id]
+          if (sensorAccessory.accessoryAttribute?.type?.startsWith('IndoorAirSensor')) {
+            this.debugLog(`Discovered Room Sensor groupId: ${sensorAccessory.roomId}, roomId: ${sensorAccessory.accessoryId}, accessoryId: ${sensorAccessory.accessoryAttribute.name}`)
+            if (sensorAccessory.accessoryAttribute.model === '0') {
+              sensorAccessory.accessoryAttribute.model = '4352'
             }
+            const roomDevice = this.withRoomSettings(device, sensorAccessory)
+            const key = `${sensorAccessory.accessoryAttribute.serialNumber} of ${device.deviceID} group ${group.id}`
+            await this.setUpOnce(`room sensor ${key}`, () => this.createRoomSensors(location, roomDevice, group, sensorAccessory))
+            await this.setUpOnce(`room thermostat ${key}`, () => this.createRoomSensorThermostat(location, roomDevice, group, sensorAccessory))
           }
         }
       }
     }
+    return true
   }
 
   /**
@@ -1091,4 +1184,9 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
   async enablingPlatformLogging(): Promise<boolean> {
     return this.platformLogging === 'debugMode' || this.platformLogging === 'debug' || this.platformLogging === 'standard'
   }
+}
+
+/** Whether Resideo answered and said no, which it will do again the next time */
+function isRefusal(error: { status?: number }): boolean {
+  return error.status !== undefined && error.status >= 400 && error.status < 500 && error.status !== 408
 }
