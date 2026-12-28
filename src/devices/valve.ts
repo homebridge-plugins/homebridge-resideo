@@ -3,11 +3,13 @@ import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge
 import type { ResideoPlatform } from '../Platform.HAP.js'
 import type { devicesConfig, location, payload, resideoDevice } from '../settings.js'
 
-import { interval, Subject } from 'rxjs'
-import { debounceTime, skipWhile, take, tap } from 'rxjs/operators'
+import { interval, Subscription } from 'rxjs'
+import { skipWhile, take } from 'rxjs/operators'
 
+import { noResponse } from '../no-response.js'
 import { DeviceURL } from '../settings.js'
 import { deviceBase } from './device.js'
+import { CommandQueue } from './matter/command-queue.js'
 
 export class Valve extends deviceBase {
   private Valve: {
@@ -19,8 +21,7 @@ export class Valve extends deviceBase {
   }
 
   valveType!: number
-  valveUpdateInProgress!: boolean
-  doValveUpdate!: Subject<void>
+  private readonly changes: CommandQueue<{ active: CharacteristicValue }>
 
   constructor(
     readonly platform: ResideoPlatform,
@@ -32,8 +33,8 @@ export class Valve extends deviceBase {
 
     this.getValveConfigSettings(accessory, device)
 
-    this.doValveUpdate = new Subject()
-    this.valveUpdateInProgress = false
+    this.changes = new CommandQueue(this.devicePushRate * 1000, change => this.pushChanges(change.active!))
+    this.track(new Subscription(() => this.changes.stop()))
 
     accessory.context.Valve = accessory.context.Valve ?? {}
     this.Valve = {
@@ -59,38 +60,10 @@ export class Valve extends deviceBase {
     this.refreshStatus()
 
     this.track(interval(this.deviceRefreshRate * 1000)
-      .pipe(skipWhile(() => this.valveUpdateInProgress))
+      .pipe(skipWhile(() => this.changes.busy))
       .subscribe(async () => {
         await this.refreshStatus()
       }))
-
-    this.doValveUpdate
-      .pipe(
-        tap(() => {
-          this.valveUpdateInProgress = true
-        }),
-        debounceTime(this.devicePushRate * 1000),
-      )
-      .subscribe(async () => {
-        try {
-          await this.pushChanges()
-        } catch (e: any) {
-          const action = 'pushChanges'
-          await this.resideoAPIError(e, action)
-          // The http client attaches the parsed API response to the error, so
-          // stringifying the whole thing publishes the response body - and omits
-          // `message`, which is not an own property. Log the message instead.
-          this.errorLog(`${device.deviceClass} ${accessory.displayName}: doValveUpdate pushChanges: ${e instanceof Error
-            ? e.message
-            : String(e)}`)
-        }
-        this.track(interval(this.deviceRefreshRate * 500)
-          .pipe(skipWhile(() => this.valveUpdateInProgress), take(1))
-          .subscribe(async () => {
-            await this.refreshStatus()
-          }))
-        this.valveUpdateInProgress = false
-      })
   }
 
   async parseStatus(device: resideoDevice & devicesConfig): Promise<void> {
@@ -123,32 +96,36 @@ export class Valve extends deviceBase {
       await this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshStatus'
-      this.retry(action, attempt, next => this.refreshStatus(next), () => this.valveUpdateInProgress)
+      this.retry(action, attempt, next => this.refreshStatus(next), () => this.changes.busy)
       await this.resideoAPIError(e, action)
       this.apiError(e)
     }
   }
 
-  async pushChanges(): Promise<void> {
+  private async pushChanges(active: CharacteristicValue): Promise<void> {
+    const action = 'pushChanges'
+    const payload: payload = {
+      state: active === this.hap.Characteristic.Active.ACTIVE
+        ? 'open'
+        : 'closed',
+    }
     try {
-      const payload: payload = {
-        state: this.Valve.Active === this.hap.Characteristic.Active.ACTIVE
-          ? 'open'
-          : 'closed',
-      }
-
       await this.platform.httpClient.post(`${DeviceURL}/waterLeakDetectors/${this.device.deviceID}`, payload, {
         params: {
           locationId: this.location.locationID,
         },
       })
       this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} pushChanges: ${JSON.stringify(payload)}`)
-      const action = 'pushChanges'
       await this.statusCode(200, action)
-    } catch (e: any) {
-      const action = 'pushChanges'
-      await this.resideoAPIError(e, action)
-      this.errorLog(`${this.device.deviceClass} ${this.accessory.displayName} failed pushChanges, Error Message: ${JSON.stringify(e.message)}`)
+      // Only now: a valve which did not close must not say it is closed
+      this.Valve.Active = active
+      this.accessory.context.Active = active
+    } finally {
+      this.track(interval(this.deviceRefreshRate * 500)
+        .pipe(skipWhile(() => this.changes.busy), take(1))
+        .subscribe(async () => {
+          await this.refreshStatus()
+        }))
     }
   }
 
@@ -162,10 +139,16 @@ export class Valve extends deviceBase {
     this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} updateCharacteristic InUse: ${this.Valve.InUse}`)
   }
 
-  setActive(value: CharacteristicValue) {
+  /** Resolves once Resideo has the change, so HomeKit hears about a failure */
+  async setActive(value: CharacteristicValue): Promise<void> {
     this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} Set Active: ${value}`)
-    this.Valve.Active = value
-    this.doValveUpdate.next()
+    try {
+      await this.changes.request({ active: value })
+    } catch (e: any) {
+      await this.resideoAPIError(e, 'pushChanges')
+      this.errorLog(`${this.device.deviceClass} ${this.accessory.displayName} failed pushChanges, Error Message: ${JSON.stringify(e.message)}`)
+      throw noResponse(this.hap)
+    }
   }
 
   async getValveConfigSettings(accessory: PlatformAccessory, device: resideoDevice & devicesConfig) {

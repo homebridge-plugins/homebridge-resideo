@@ -1,4 +1,4 @@
-import type { Characteristic, HAP, PlatformAccessory } from 'homebridge'
+import type { Characteristic, HAP, HapStatusError, PlatformAccessory } from 'homebridge'
 
 /** What the accessory shows and does. Its names and information stay readable. */
 function characteristicsOf(hap: HAP, accessory: PlatformAccessory): Characteristic[] {
@@ -10,6 +10,11 @@ function characteristicsOf(hap: HAP, accessory: PlatformAccessory): Characterist
     .filter(({ UUID }) => UUID !== Name.UUID && UUID !== ConfiguredName.UUID)
 }
 
+/** What a handler throws to make HomeKit show "No Response" */
+export function noResponse(hap: HAP): HapStatusError {
+  return new hap.HapStatusError(hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+}
+
 /**
  * Let a restored accessory say "No Response" until its device is found. Without
  * a device it only has the values of the last run: a leak detector would keep
@@ -17,7 +22,7 @@ function characteristicsOf(hap: HAP, accessory: PlatformAccessory): Characterist
  */
 export function showNoResponse(hap: HAP, accessory: PlatformAccessory): void {
   const refuse = () => {
-    throw new hap.HapStatusError(hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE)
+    throw noResponse(hap)
   }
   for (const characteristic of characteristicsOf(hap, accessory)) {
     characteristic.onGet(refuse)

@@ -1,3 +1,9 @@
+## v3.3.2 (Pending Release)
+
+### Changed
+
+- fix: report it when a shutoff valve could not be opened or closed in homekit
+
 ## v3.3.1 (2026-12-28)
 
 ### Changed
