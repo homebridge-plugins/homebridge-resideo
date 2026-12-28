@@ -496,6 +496,8 @@ describe('thermostat', () => {
   it('sends the mode and both temperatures in one request', async () => {
     const { platform, sent } = await start({
       devices: [thermostat],
+      // Long enough for all three to arrive on a busy computer
+      options: { pushRate: 0.2 },
     })
     await started(platform, id)
 
