@@ -265,8 +265,8 @@ export class RoomSensors extends deviceBase {
     try {
       const roomsensors = await this.platform.getCurrentSensorData(this.location, this.device, this.group)
       this.sensorAccessory = roomsensors[this.roomId][this.accessoryId]
-      this.parseStatus()
-      this.updateHomeKitCharacteristics()
+      await this.parseStatus()
+      await this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshStatus'
       this.retry(action, attempt, next => this.refreshStatus(next), () => this.SensorUpdateInProgress)

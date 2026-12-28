@@ -391,8 +391,8 @@ export class RoomSensorThermostat extends deviceBase {
         ...this.device,
         ...device,
       }
-      this.parseStatus()
-      this.updateHomeKitCharacteristics()
+      await this.parseStatus()
+      await this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshStatus'
       this.retry(action, attempt, next => this.refreshStatus(next), () => this.thermostatUpdateInProgress)
@@ -412,7 +412,7 @@ export class RoomSensorThermostat extends deviceBase {
       // Only the room: the mode and target temperatures can have a change which
       // is still on its way to Resideo
       this.parseSensorStatus()
-      this.updateHomeKitCharacteristics()
+      await this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshSensorStatus'
       this.retry(action, attempt, next => this.refreshSensorStatus(next), () => this.thermostatUpdateInProgress)
@@ -422,8 +422,8 @@ export class RoomSensorThermostat extends deviceBase {
   }
 
   async refreshRoomPriority(attempt = 0): Promise<void> {
-    if (this.device.thermostat?.roompriority?.deviceType === 'Thermostat') {
-      try {
+    try {
+      if (this.device.thermostat?.roompriority?.deviceType === 'Thermostat') {
         // Keep the response. It used to be assigned to a local only, so
         // `this.roomPriorityStatus` was never set and pushRoomChanges() threw on
         // it every single time - room priority did not work at all on room sensor
@@ -437,15 +437,15 @@ export class RoomSensorThermostat extends deviceBase {
         ).data
         const roomPriorityStatus = this.roomPriorityStatus
         this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} (refreshRoomPriority) roomPriorityStatus: ${JSON.stringify(roomPriorityStatus)}`)
-      } catch (e: any) {
-        const action = 'refreshRoomPriority'
-        this.retry(action, attempt, next => this.refreshRoomPriority(next), () => this.thermostatUpdateInProgress)
-        this.resideoAPIError(e, action)
-        this.apiError(e)
       }
+      await this.parseStatus()
+      await this.updateHomeKitCharacteristics()
+    } catch (e: any) {
+      const action = 'refreshRoomPriority'
+      this.retry(action, attempt, next => this.refreshRoomPriority(next), () => this.thermostatUpdateInProgress)
+      this.resideoAPIError(e, action)
+      this.apiError(e)
     }
-    this.parseStatus()
-    this.updateHomeKitCharacteristics()
   }
 
   /**

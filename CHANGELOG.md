@@ -6,6 +6,7 @@
 - fix: keep the api key out of the log when resideo sends an unreadable answer
 - fix: stop at the max retries during an outage, and stop all retries on shutdown
 - fix: keep homebridge running when a fan or room priority change fails again
+- fix: keep homebridge running when resideo sends a status with missing values
 
 ## v3.3.0 (2026-12-27)
 

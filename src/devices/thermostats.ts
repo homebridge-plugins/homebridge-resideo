@@ -530,8 +530,8 @@ export class Thermostats extends deviceBase {
       }
       this.fanStatus = fanStatus
       this.roomPriorityStatus = roomPriorityStatus
-      this.parseStatus()
-      this.updateHomeKitCharacteristics()
+      await this.parseStatus()
+      await this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshStatus'
       this.retry(action, attempt, next => this.refreshStatus(next), () => this.thermostatUpdateInProgress)

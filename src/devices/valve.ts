@@ -119,8 +119,8 @@ export class Valve extends deviceBase {
         })
       ).data
       this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} (refreshStatus) device: ${JSON.stringify(device)}`)
-      this.parseStatus(device as resideoDevice & devicesConfig)
-      this.updateHomeKitCharacteristics()
+      await this.parseStatus(device as resideoDevice & devicesConfig)
+      await this.updateHomeKitCharacteristics()
     } catch (e: any) {
       const action = 'refreshStatus'
       this.retry(action, attempt, next => this.refreshStatus(next), () => this.valveUpdateInProgress)

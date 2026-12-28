@@ -168,25 +168,25 @@ describe.each(['thermostat', 'room sensor thermostat'])('a change of a %s with r
   })
 })
 
-// Node.js ends Homebridge for an error in a promise which nothing waits for
+const unhandled = vi.fn()
+
+/** Whether an error in a promise was left alone, for which Node.js ends Homebridge */
+async function expectHomebridgeRuns() {
+  vi.useRealTimers()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  expect(unhandled).not.toHaveBeenCalled()
+}
+
+beforeEach(() => {
+  unhandled.mockClear()
+  process.on('unhandledRejection', unhandled)
+})
+
+afterEach(() => {
+  process.off('unhandledRejection', unhandled)
+})
+
 describe('a change of a thermostat which fails again and again', () => {
-  const unhandled = vi.fn()
-
-  beforeEach(() => {
-    unhandled.mockClear()
-    process.on('unhandledRejection', unhandled)
-  })
-
-  afterEach(() => {
-    process.off('unhandledRejection', unhandled)
-  })
-
-  /** Let node.js report the promises nothing waited for */
-  const settle = async () => {
-    vi.useRealTimers()
-    await new Promise(resolve => setTimeout(resolve, 10))
-  }
-
   it('does not stop Homebridge for the fan', async () => {
     const { device, post } = await duringOutage('thermostat')
 
@@ -194,8 +194,7 @@ describe('a change of a thermostat which fails again and again', () => {
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
 
     expect(post).toHaveBeenCalledTimes(4)
-    await settle()
-    expect(unhandled).not.toHaveBeenCalled()
+    await expectHomebridgeRuns()
   })
 
   it('does not stop Homebridge for the room priority', async () => {
@@ -215,7 +214,48 @@ describe('a change of a thermostat which fails again and again', () => {
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
 
     expect(put).toHaveBeenCalledTimes(4)
-    await settle()
-    expect(unhandled).not.toHaveBeenCalled()
+    await expectHomebridgeRuns()
+  })
+})
+
+describe('a status without the values it should have', () => {
+  it.each([
+    [
+      'thermostat',
+      { changeableValues: null },
+    ],
+    [
+      'room sensor',
+      [
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        [
+          undefined,
+          {
+            ...sensor,
+            accessoryValue: { batteryStatus: null },
+          },
+        ],
+      ],
+    ],
+    [
+      'room sensor thermostat',
+      { changeableValues: null },
+    ],
+    ['valve', {}],
+  ])('does not stop Homebridge for a %s', async (name, status) => {
+    const { device, get } = await duringOutage(name)
+    get.mockImplementation(async () => (name === 'room sensor'
+      ? status
+      : { data: status }) as never)
+    vi.spyOn(device, 'apiError')
+
+    await device.refreshStatus()
+
+    expect(device.apiError).toHaveBeenCalledTimes(1)
+    await expectHomebridgeRuns()
   })
 })
