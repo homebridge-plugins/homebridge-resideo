@@ -15,13 +15,15 @@ const NO_RESPONSE = -70402
 let valve: Valve
 
 /** An open valve in HomeKit, and the requests it makes to Resideo */
-async function openValve() {
+async function openValve(valveStatus: string | undefined = 'Open', found: object = {}) {
   const api = new HomebridgeAPI()
-  const get = vi.fn(async () => ({
-    data: {
-      actuatorValve: { valveStatus: 'Open' },
-    },
-  }))
+  const get = vi.fn(async () => 'silent' in found
+    ? new Promise<never>(() => {})
+    : ({
+        data: {
+          actuatorValve: { valveStatus },
+        },
+      }))
   const post = vi.fn().mockResolvedValue({ data: {} })
   const platform = {
     api,
@@ -39,6 +41,7 @@ async function openValve() {
     deviceClass: 'ShutoffValve',
     deviceType: 'Test',
     refreshRate: 86400,
+    ...found,
   } as any)
   await vi.advanceTimersByTimeAsync(0)
   const active = accessory.getService(api.hap.Service.Valve)!.getCharacteristic(api.hap.Characteristic.Active)
@@ -92,5 +95,29 @@ describe('a shutoff valve in HomeKit', () => {
 
     expect(await answer).toBe(NO_RESPONSE)
     expect(post).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['closed', 'Closed', CLOSED],
+    ['closed', 'close', CLOSED],
+    ['open', 'Open', OPEN],
+    ['open', 'open', OPEN],
+    ['open while it could not close', 'notClose', OPEN],
+    ['open while it closes', 'closing', OPEN],
+    ['no response when Resideo does not know it', 'unknown', NO_RESPONSE],
+    ['no response when Resideo leaves the state out', '', NO_RESPONSE],
+  ])('shows %s for %j', async (_, status, shown) => {
+    const { read } = await openValve(status)
+
+    expect(await read().catch(error => error)).toBe(shown)
+  })
+
+  it('shows the state from the device list until Resideo answers', async () => {
+    const { read } = await openValve('Closed', {
+      actuatorValve: { valveStatus: 'Open' },
+      silent: true,
+    })
+
+    expect(await read()).toBe(OPEN)
   })
 })

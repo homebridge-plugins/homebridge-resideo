@@ -8,6 +8,7 @@ import { skipWhile, take } from 'rxjs/operators'
 
 import { noResponse } from '../no-response.js'
 import { DeviceURL } from '../settings.js'
+import { isValveOpen } from '../utils.js'
 import { deviceBase } from './device.js'
 import { CommandQueue } from './matter/command-queue.js'
 
@@ -15,8 +16,9 @@ export class Valve extends deviceBase {
   private Valve: {
     Name: CharacteristicValue
     Service: Service
-    Active: CharacteristicValue
-    InUse: CharacteristicValue
+    /** Both are undefined when Resideo does not say whether the valve is open */
+    Active?: CharacteristicValue
+    InUse?: CharacteristicValue
     ValveType: CharacteristicValue
   }
 
@@ -40,8 +42,6 @@ export class Valve extends deviceBase {
     this.Valve = {
       Name: accessory.context.Valve.Name ?? accessory.displayName,
       Service: accessory.getService(this.hap.Service.Valve) ?? accessory.addService(this.hap.Service.Valve) as Service,
-      Active: accessory.context.Active ?? this.hap.Characteristic.Active.INACTIVE,
-      InUse: accessory.context.InUse ?? this.hap.Characteristic.InUse.NOT_IN_USE,
       ValveType: accessory.context.ValveType ?? this.hap.Characteristic.ValveType.GENERIC_VALVE,
     }
     accessory.context.Valve = this.Valve as object
@@ -57,6 +57,8 @@ export class Valve extends deviceBase {
       .getCharacteristic(this.hap.Characteristic.InUse)
       .onGet(() => this.current(this.Valve.InUse))
 
+    this.showListedStatus(() => this.parseStatus(device))
+
     this.refreshStatus()
 
     this.track(interval(this.deviceRefreshRate * 1000)
@@ -71,7 +73,12 @@ export class Valve extends deviceBase {
     // pushes back to the API. Reading it from isAlive (the device's online
     // status) reported every reachable valve as open and snapped the control
     // back after closing it (#785).
-    const isOpen = device.actuatorValve.valveStatus === 'Open'
+    const isOpen = isValveOpen(device.actuatorValve.valveStatus)
+    if (isOpen === undefined) {
+      this.Valve.Active = undefined
+      this.Valve.InUse = undefined
+      return
+    }
     this.Valve.Active = isOpen ? this.hap.Characteristic.Active.ACTIVE : this.hap.Characteristic.Active.INACTIVE
     this.accessory.context.Active = this.Valve.Active
 
@@ -131,6 +138,10 @@ export class Valve extends deviceBase {
   }
 
   async updateHomeKitCharacteristics(): Promise<void> {
+    if (this.Valve.Active === undefined || this.Valve.InUse === undefined) {
+      this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} Active: ${this.Valve.Active}, InUse: ${this.Valve.InUse}`)
+      return
+    }
     this.Valve.Service.updateCharacteristic(this.hap.Characteristic.Active, this.Valve.Active)
     this.accessory.context.Active = this.Valve.Active
     this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} updateCharacteristic Active: ${this.Valve.Active}`)

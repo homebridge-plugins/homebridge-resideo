@@ -5,10 +5,24 @@
 import type { ClusterStates, Device, Part } from './device.js'
 
 import { DeviceURL } from '../../settings.js'
+import { isValveOpen } from '../../utils.js'
 import { MatterDevice } from './device.js'
 
 export class MatterValve extends MatterDevice {
   private readonly commands = this.commandQueue<{ open: boolean }>(change => this.sendChange(change.open!))
+
+  /** Undefined when Resideo does not say it */
+  private get isOpen(): boolean | undefined {
+    return isValveOpen(this.device.actuatorValve?.valveStatus)
+  }
+
+  /** The list of devices can leave the state out, so ask for it instead of waiting for the next poll */
+  override async start(): Promise<void> {
+    await super.start()
+    if (this.isOpen === undefined) {
+      void this.refresh()
+    }
+  }
 
   protected parts(): Part[] {
     return [
@@ -27,9 +41,11 @@ export class MatterValve extends MatterDevice {
   }
 
   protected states(): Record<string, ClusterStates> {
-    const state = this.device.actuatorValve?.valveStatus?.toLowerCase() === 'open'
-      ? 1
-      : 0
+    const { isOpen } = this
+    // Matter shows null as a valve of which the state is not known
+    const state = isOpen === undefined
+      ? null
+      : Number(isOpen)
     return {
       valve: {
         valveConfigurationAndControl: { currentState: state, targetState: state },

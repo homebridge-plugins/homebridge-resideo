@@ -98,6 +98,28 @@ export function formatFirmwareVersion(version: string | number | undefined): str
     : cleaned.split('').join('.')) || '0.0.0'
 }
 
+/**
+ * Whether water can run through a shutoff valve, from the states Resideo lists
+ * for it (see actuatorValve in settings.ts). Undefined when it gives none, or one
+ * which is not in that list: "closed" has to be sure.
+ */
+export function isValveOpen(valveStatus: string | undefined): boolean | undefined {
+  switch (valveStatus?.toLowerCase()) {
+    case 'open':
+    case 'opening':
+    case 'closing':
+    case 'notclose':
+    case 'antiscaleopening':
+    case 'antiscaleclosing':
+      return true
+    case 'close':
+    case 'closed':
+    case 'notopen':
+      return false
+  }
+  return undefined
+}
+
 // Map HomeKit Modes to Resideo Modes
 export enum HomeKitModes {
   Off = 0, // this.hap.Characteristic.TargetHeatingCoolingState.OFF

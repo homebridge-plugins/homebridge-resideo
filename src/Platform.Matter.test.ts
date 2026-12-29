@@ -323,7 +323,7 @@ async function start({ devices = [], options = {}, homeKit = [], owners = {}, ma
   }
 }
 
-const until = (check: () => void) => vi.waitFor(check, { timeout: 3000 })
+const until = (check: () => Promise<void> | void) => vi.waitFor(check, { timeout: 3000 })
 
 const stateOf = (id: string, cluster: string, part?: string) => states.getAccessoryState(id, cluster, part) as Record<string, any>
 
@@ -459,6 +459,28 @@ describe('shutoff valve', () => {
       ],
     ])
     expect(stateOf(id, 'valveConfigurationAndControl').currentState).toBe(0)
+  })
+
+  it('does not say closed when the state is not known, and asks for it at once', async () => {
+    const { platform, get } = await start({
+      devices: [
+        { ...valve, actuatorValve: undefined },
+      ],
+    })
+    await started(platform, id)
+    const current = () => stateOf(id, 'valveConfigurationAndControl').currentState
+
+    expect(current()).toBeNull()
+    await until(() => expect(get).toHaveBeenCalledWith(expect.stringContaining('/waterLeakDetectors/valve-1'), expect.anything()))
+
+    get.mockResolvedValue({
+      data: valve,
+    })
+    // The first request can still be on its way, and then this one does nothing
+    await until(async () => {
+      await platform.matterDevices.get(id).refresh()
+      expect(current()).toBe(1)
+    })
   })
 
   it('stays open when Resideo refuses to close it', async () => {

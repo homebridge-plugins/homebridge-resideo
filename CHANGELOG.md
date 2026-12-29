@@ -13,6 +13,7 @@
 - fix: give a new thermostat in celsius the right temperature limits in homekit from the start
 - fix: show a water leak in homekit right after a restart, and never no leak when it is not known
 - fix: show the real state of thermostats and room sensors in homekit right after a restart
+- fix: only show a shutoff valve as closed when resideo says so, and ask at once when it does not
 
 ## v3.3.2 (2026-12-29)
 
