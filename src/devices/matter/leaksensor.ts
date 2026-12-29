@@ -5,11 +5,13 @@
 import type { ClusterStates, Device, Part } from './device.js'
 
 import { DeviceURL } from '../../settings.js'
-import { hasHumidityReading, hasOpenLeakAlarm } from '../leaksensors.js'
+import { hasHumidityReading, hasLeak, NO_LEAK_STATE } from '../leaksensors.js'
 import { MatterDevice } from './device.js'
 
 export class MatterLeakSensor extends MatterDevice {
   private statusFromLocations = false
+  /** The last one Resideo gave */
+  private isLeaking = hasLeak(this.device) ?? false
 
   protected parts(): Part[] {
     const { deviceTypes } = this.matter
@@ -37,7 +39,7 @@ export class MatterLeakSensor extends MatterDevice {
     const { temperature, humidity } = this.device.currentSensorReadings ?? {}
     return {
       leak: {
-        booleanState: { stateValue: this.device.waterPresent === true || hasOpenLeakAlarm(this.device) },
+        booleanState: { stateValue: this.isLeaking },
       },
       temperature: {
         temperatureMeasurement: {
@@ -52,6 +54,19 @@ export class MatterLeakSensor extends MatterDevice {
     }
   }
 
+  /** Matter has no "not known" for a leak, so then the detector cannot be reached */
+  protected override get isStateKnown(): boolean {
+    return Boolean(this.device.leaksensor?.hide_leak) || hasLeak(this.device) !== undefined
+  }
+
+  /** The list of devices can leave the leak out, so ask for it instead of waiting for the next poll */
+  override async start(): Promise<void> {
+    await super.start()
+    if (!this.isStateKnown) {
+      void this.refresh()
+    }
+  }
+
   protected override battery(): ClusterStates {
     const { batteryRemaining } = this.device
     return this.batteryState(batteryRemaining, this.isLowBattery(batteryRemaining))
@@ -60,8 +75,10 @@ export class MatterLeakSensor extends MatterDevice {
   protected async fetchStatus(): Promise<void> {
     this.device = {
       ...this.device,
+      ...NO_LEAK_STATE,
       ...await this.latestStatus(),
-    }
+    } as Device
+    this.isLeaking = hasLeak(this.device) ?? this.isLeaking
   }
 
   private async latestStatus(): Promise<Partial<Device>> {

@@ -68,6 +68,7 @@ export abstract class MatterDevice {
   private stopped = false
   private settledAt = 0
   private failedPolls = 0
+  private isReachable = true
 
   constructor(
     protected readonly platform: ResideoPlatform,
@@ -99,6 +100,11 @@ export abstract class MatterDevice {
 
   /** Ask Resideo for the latest status and keep it */
   protected abstract fetchStatus(): Promise<void>
+
+  /** Whether Resideo gives the state this device is for. Without it, the device is shown as not reachable. */
+  protected get isStateKnown(): boolean {
+    return true
+  }
 
   /** The battery, for a device that has one */
   protected battery(): ClusterStates {
@@ -182,8 +188,9 @@ export abstract class MatterDevice {
     // A restored accessory has the state of the last run, not the one it was registered with
     await this.report()
     // The platform shows a restored accessory as not reachable until this
+    this.isReachable = this.isStateKnown
     await this.update({
-      bridgedDeviceBasicInformation: { reachable: true },
+      bridgedDeviceBasicInformation: { reachable: this.isReachable },
     })
     this.pollTimer = setInterval(() => this.refresh(), this.refreshMs)
   }
@@ -222,15 +229,15 @@ export abstract class MatterDevice {
    * Matter has no error for a single value, so without this a leak detector
    * would keep saying "no leak" for as long as Resideo cannot be reached.
    */
-  private async showReachable(reachable: boolean): Promise<void> {
-    const wasUnreachable = this.failedPolls >= MAX_FAILED_POLLS
-    this.failedPolls = reachable
+  private async showReachable(hasAnswered: boolean): Promise<void> {
+    this.failedPolls = hasAnswered
       ? 0
       : this.failedPolls + 1
-    const isUnreachable = this.failedPolls >= MAX_FAILED_POLLS
-    if (isUnreachable !== wasUnreachable) {
+    const isReachable = this.failedPolls < MAX_FAILED_POLLS && this.isStateKnown
+    if (isReachable !== this.isReachable) {
+      this.isReachable = isReachable
       await this.update({
-        bridgedDeviceBasicInformation: { reachable: !isUnreachable },
+        bridgedDeviceBasicInformation: { reachable: isReachable },
       })
     }
   }

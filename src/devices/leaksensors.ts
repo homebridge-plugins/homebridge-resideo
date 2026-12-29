@@ -13,6 +13,9 @@ import { skipWhile } from 'rxjs/operators'
 import { DeviceURL } from '../settings.js'
 import { deviceBase } from './device.js'
 
+/** For an answer which does not say whether there is a leak: the one from before it says nothing about now */
+export const NO_LEAK_STATE = { waterPresent: undefined, currentAlarms: undefined }
+
 /**
  * Platform Accessory
  * An instance of this class is created for each accessory your platform registers
@@ -233,14 +236,10 @@ export class LeakSensor extends deviceBase {
         // Active
         this.LeakSensor.StatusActive = this.device.hasDeviceCheckedIn ?? false
 
-        // LeakDetected: some detectors, like the L1, keep waterPresent false and report the leak as an open alarm (#946)
-        if (this.device.waterPresent === true || hasOpenLeakAlarm(this.device)) {
-          this.LeakSensor.LeakDetected = this.hap.Characteristic.LeakDetected.LEAK_DETECTED
-        } else if (typeof this.device.waterPresent === 'boolean' || Array.isArray(this.device.currentAlarms)) {
-          this.LeakSensor.LeakDetected = this.hap.Characteristic.LeakDetected.LEAK_NOT_DETECTED
-        } else {
-          this.LeakSensor.LeakDetected = undefined
-        }
+        const isLeaking = hasLeak(this.device)
+        this.LeakSensor.LeakDetected = isLeaking === undefined
+          ? undefined
+          : Number(isLeaking)
         this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} StatusActive: ${this.LeakSensor.StatusActive}, LeakDetected: ${this.LeakSensor.LeakDetected}`)
       }
     }
@@ -297,6 +296,7 @@ export class LeakSensor extends deviceBase {
       // Keep this device's own settings from the config, like which sensors are hidden
       this.device = {
         ...this.device,
+        ...NO_LEAK_STATE,
         ...device,
       }
       await this.parseStatus()
@@ -394,6 +394,20 @@ export class LeakSensor extends deviceBase {
  */
 export function hasHumidityReading(device: { indoorHumidity?: number, currentSensorReadings?: { humidity?: number } }): boolean {
   return typeof device.indoorHumidity === 'number' || typeof device.currentSensorReadings?.humidity === 'number'
+}
+
+/**
+ * Whether there is a leak, or undefined when Resideo does not say it. Some
+ * detectors, like the L1, keep waterPresent false and report the leak as an open
+ * alarm (#946).
+ */
+export function hasLeak(device: { waterPresent?: boolean, currentAlarms?: unknown }): boolean | undefined {
+  if (device.waterPresent === true || hasOpenLeakAlarm(device)) {
+    return true
+  }
+  return typeof device.waterPresent === 'boolean' || Array.isArray(device.currentAlarms)
+    ? false
+    : undefined
 }
 
 /**

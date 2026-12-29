@@ -367,6 +367,56 @@ describe('leak detector', () => {
     await until(() => expect(stateOf(id, 'booleanState', 'leak').stateValue).toBe(true))
   })
 
+  it('cannot be reached while Resideo does not say whether there is a leak', async () => {
+    const device: Record<string, unknown> = { ...leak }
+    const { platform, get } = await start({
+      devices: [device],
+    })
+    await started(platform, id)
+    const reachable = () => stateOf(id, 'bridgedDeviceBasicInformation').reachable
+    const isLeaking = () => stateOf(id, 'booleanState', 'leak').stateValue
+    const refresh = () => platform.matterDevices.get(id).refresh()
+
+    device.waterPresent = true
+    await refresh()
+    await until(() => expect(isLeaking()).toBe(true))
+    expect(reachable()).toBe(true)
+
+    const { waterPresent, ...unknown } = leak
+    get.mockResolvedValue({ data: unknown })
+    await refresh()
+    expect(reachable()).toBe(false)
+    // The leak is not over as far as anybody knows
+    expect(isLeaking()).toBe(true)
+
+    get.mockResolvedValue({
+      data: { ...unknown, waterPresent },
+    })
+    await refresh()
+    expect(reachable()).toBe(true)
+    await until(() => expect(isLeaking()).toBe(false))
+  })
+
+  it('cannot be reached at the start when the leak is not known, and asks for it at once', async () => {
+    const { waterPresent, ...unknown } = leak
+    const { platform, get } = await start({
+      devices: [unknown],
+    })
+    await started(platform, id)
+    const reachable = () => stateOf(id, 'bridgedDeviceBasicInformation').reachable
+    await until(() => expect(reachable()).toBe(false))
+    await until(() => expect(get).toHaveBeenCalledWith(expect.stringContaining('/waterLeakDetectors/leak-1'), expect.anything()))
+
+    get.mockResolvedValue({
+      data: { ...unknown, waterPresent },
+    })
+    // The first request can still be on its way, and then this one does nothing
+    await until(async () => {
+      await platform.matterDevices.get(id).refresh()
+      expect(reachable()).toBe(true)
+    })
+  })
+
   it('cannot be reached after three failed status requests in a row, until Resideo is back', async () => {
     const { platform, get } = await start({
       devices: [leak],

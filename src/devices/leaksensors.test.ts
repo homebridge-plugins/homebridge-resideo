@@ -256,4 +256,8 @@ describe('a leak detector which has just started', () => {
     expect(read).toBe(NO_RESPONSE)
     expect(events).not.toContain(NO_LEAK)
   })
+
+  it('says no response when a later answer does not say it any more', async () => {
+    expect((await leakIn({ waterPresent: false }, { batteryRemaining: 80 })).read).toBe(NO_RESPONSE)
+  })
 })
