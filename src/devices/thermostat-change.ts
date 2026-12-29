@@ -35,32 +35,39 @@ export function withChange(shown: ThermostatValues, wanted: Partial<ThermostatVa
 /**
  * The mode to show in HomeKit. HomeKit goes on showing the last one when it gets
  * a mode it does not have, so a thermostat could say that it is off while it
- * heats. For such a mode this is what the thermostat is doing.
+ * heats. For such a mode this is what the thermostat is doing, or undefined when
+ * HomeKit cannot show that either.
  */
-export function shownMode({ allowedModes, changeableValues, operationStatus, thermostat }: resideoDevice & devicesConfig): number | undefined {
+export function shownMode(device: resideoDevice & devicesConfig): number | undefined {
+  const { allowedModes, thermostat } = device
+  const canShow = (mode: string) => !allowedModes?.length
+    || allowedModes.includes(mode)
+    || (mode === 'Auto' && Boolean(thermostat?.show_auto))
+  const mode = [
+    device.changeableValues!.mode,
+    ...doing(device),
+  ].find(mode => mode in HomeKitModes && canShow(mode))
+  return mode === undefined
+    ? undefined
+    : HomeKitModes[mode as keyof typeof HomeKitModes]
+}
+
+/** What a thermostat does in a mode which HomeKit cannot show, the most likely first */
+function doing({ changeableValues, operationStatus }: resideoDevice): string[] {
   const { mode, heatCoolMode } = changeableValues!
   switch (mode) {
+    case 'EmergencyHeat':
+      return ['Heat']
+    case 'Auto':
+      return operationStatus?.mode === 'Cool' || heatCoolMode === 'Cool'
+        ? ['Cool', 'Heat']
+        : ['Heat', 'Cool']
     case 'Off':
     case 'Heat':
     case 'Cool':
-      return HomeKitModes[mode]
-    case 'EmergencyHeat':
-      return HomeKitModes.Heat
-    case 'Auto': {
-      if (!allowedModes?.length || allowedModes.includes('Auto') || thermostat?.show_auto) {
-        return HomeKitModes.Auto
-      }
-      const isCooling = operationStatus?.mode === 'Cool' || heatCoolMode === 'Cool'
-      return isCooling && allowedModes.includes('Cool')
-        ? HomeKitModes.Cool
-        : HomeKitModes.Heat
-    }
+      return []
   }
-  switch (operationStatus?.mode) {
-    case 'Heat':
-      return HomeKitModes.Heat
-    case 'Cool':
-      return HomeKitModes.Cool
-  }
-  return undefined
+  return operationStatus?.mode === 'Heat' || operationStatus?.mode === 'Cool'
+    ? [operationStatus.mode]
+    : []
 }

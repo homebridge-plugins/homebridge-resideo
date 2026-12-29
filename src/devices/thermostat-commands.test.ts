@@ -320,6 +320,38 @@ describe.each(Object.keys(builders))('a %s in HomeKit', (name) => {
     expect(await read('mode').catch(error => error)).toBe(shown)
   })
 
+  it.each([
+    [
+      'no response for emergency heat when it has no heat',
+      'EmergencyHeat',
+      ['EmergencyHeat', 'Off', 'Cool'],
+      NO_RESPONSE,
+    ],
+    [
+      'no response for heat when it does not list it',
+      'Heat',
+      ['Off', 'Cool'],
+      NO_RESPONSE,
+    ],
+    [
+      'auto as cool when it can only cool',
+      'Auto',
+      ['Off', 'Cool'],
+      COOL,
+    ],
+  ])('shows %s, and not the last mode', async (_, mode, allowedModes, shown) => {
+    const { read, status } = await start(name, {
+      allowedModes,
+      changeableValues: { ...heating.changeableValues, mode: 'Off' },
+    })
+    expect(await read('mode')).toBe(OFF)
+
+    status.changeableValues.mode = mode
+    await device.refreshStatus()
+
+    expect(await read('mode').catch(error => error)).toBe(shown)
+  })
+
   it('stays in emergency heat when only the temperature changes', async () => {
     const { sent, write } = await start(name, {
       changeableValues: { ...heating.changeableValues, mode: 'EmergencyHeat' },

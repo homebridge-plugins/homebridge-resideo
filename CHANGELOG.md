@@ -15,6 +15,7 @@
 - fix: show the real state of thermostats and room sensors in homekit right after a restart
 - fix: only show a shutoff valve as closed when resideo says so, and ask at once when it does not
 - fix(ui): keep the consumer key and secret out of the address of the login window
+- fix: show no response for a thermostat mode which homekit cannot show, and not the last mode
 
 ## v3.3.2 (2026-12-29)
 
