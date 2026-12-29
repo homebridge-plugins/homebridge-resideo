@@ -180,7 +180,16 @@ export class MatterThermostat extends MatterDevice {
         ? SystemMode.Cool
         : this.features.heat ? SystemMode.Heat : SystemMode.Cool
     }
-    return SystemMode[mode as keyof typeof SystemMode] ?? SystemMode.Off
+    if (mode && mode in SystemMode) {
+      return SystemMode[mode as keyof typeof SystemMode]
+    }
+    // Not a mode Matter has, so show what it is doing. Never off while it heats.
+    if (this.device.operationStatus?.mode === 'Heat' && this.features.heat) {
+      return SystemMode.Heat
+    }
+    return this.device.operationStatus?.mode === 'Cool' && this.features.cool
+      ? SystemMode.Cool
+      : SystemMode.Off
   }
 
   private thermostatPart(): Part {

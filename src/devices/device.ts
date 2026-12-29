@@ -155,9 +155,10 @@ export abstract class deviceBase {
    * What an onGet handler answers. HomeKit only shows "No Response" when the
    * handler throws: an error given to updateCharacteristic is lost at the next
    * read. Without this a leak detector would say "no leak" for a whole outage.
+   * A value which Resideo does not give is undefined.
    */
-  protected current(value: CharacteristicValue): CharacteristicValue {
-    if (this.isUnknown) {
+  protected current(value: CharacteristicValue | undefined): CharacteristicValue {
+    if (this.isUnknown || value === undefined) {
       throw noResponse(this.hap)
     }
     return value

@@ -257,6 +257,76 @@ describe.each(Object.keys(builders))('a %s in HomeKit', (name) => {
     expect(sent()).toEqual([])
   })
 
+  it.each([
+    [
+      'emergency heat as heat',
+      { mode: 'EmergencyHeat' },
+      'Heat',
+      HEAT,
+    ],
+    [
+      'a mode it does not know as heat while it heats',
+      { mode: 'Other' },
+      'Heat',
+      HEAT,
+    ],
+    [
+      'a mode it does not know as cool while it cools',
+      { mode: 'Other' },
+      'Cool',
+      COOL,
+    ],
+    [
+      'auto as heat when it has no auto mode',
+      { mode: 'Auto' },
+      'EquipmentOff',
+      HEAT,
+    ],
+    [
+      'auto as cool when it has no auto mode and cools',
+      { mode: 'Auto', heatCoolMode: 'Cool' },
+      'EquipmentOff',
+      COOL,
+    ],
+    [
+      'no response for a mode it does not know while it does nothing',
+      { mode: 'Other' },
+      'EquipmentOff',
+      NO_RESPONSE,
+    ],
+  ])('shows %s, and not the off from before', async (_, values, operation, shown) => {
+    const { read, status } = await start(name, {
+      allowedModes: ['Heat', 'Off', 'Cool', 'EmergencyHeat'],
+      changeableValues: { ...heating.changeableValues, mode: 'Off' },
+    })
+    expect(await read('mode')).toBe(OFF)
+
+    Object.assign(status.changeableValues, values)
+    status.operationStatus.mode = operation
+    await device.refreshStatus()
+
+    expect(await read('mode').catch(error => error)).toBe(shown)
+  })
+
+  it('stays in emergency heat when only the temperature changes', async () => {
+    const { sent, write } = await start(name, {
+      changeableValues: { ...heating.changeableValues, mode: 'EmergencyHeat' },
+    })
+
+    void write('target', 22)
+    await seconds(1)
+
+    expect(sent()).toEqual([
+      expect.objectContaining({ mode: 'EmergencyHeat', heatSetpoint: 22 }),
+    ])
+  })
+
+  it('shows heat for a thermostat which does not say what modes it has', async () => {
+    const { read } = await start(name, { allowedModes: undefined })
+
+    expect(await read('mode')).toBe(HEAT)
+  })
+
   it('stays on when it is turned off and on again at once', async () => {
     const { read, sent, write } = await start(name)
 

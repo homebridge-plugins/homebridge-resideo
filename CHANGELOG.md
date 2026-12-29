@@ -9,6 +9,7 @@
 - fix: always send off to a thermostat in homekit, also when it was off at the last status
 - fix: say so in homekit when the fan of a thermostat could not be changed
 - fix: refuse a mode change for a thermostat model which does not take one, instead of showing it
+- fix: show a thermostat in emergency heat or an unknown mode as heating, and not as off
 
 ## v3.3.2 (2026-12-29)
 

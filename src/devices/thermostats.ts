@@ -17,7 +17,7 @@ import { noResponse } from '../no-response.js'
 import { DeviceURL } from '../settings.js'
 import { HomeKitModes, ResideoModes, toCelsiusWithOverride, toFahrenheit } from '../utils.js'
 import { deviceBase } from './device.js'
-import { withChange } from './thermostat-change.js'
+import { shownMode, withChange } from './thermostat-change.js'
 
 /** What a controller can change on the fan */
 interface FanValues {
@@ -38,7 +38,7 @@ export class Thermostats extends deviceBase {
     TargetTemperature: CharacteristicValue
     CurrentTemperature: CharacteristicValue
     TemperatureDisplayUnits: CharacteristicValue
-    TargetHeatingCoolingState: CharacteristicValue
+    TargetHeatingCoolingState?: CharacteristicValue
     CurrentHeatingCoolingState: CharacteristicValue
     CoolingThresholdTemperature: CharacteristicValue
     HeatingThresholdTemperature: CharacteristicValue
@@ -206,7 +206,10 @@ export class Thermostats extends deviceBase {
     this.Thermostat.Service
       .getCharacteristic(this.hap.Characteristic.TargetHeatingCoolingState)
       .setProps({
-        validValues: TargetState,
+        // All of them for a thermostat which does not say what it has
+        validValues: TargetState.length > 0
+          ? TargetState
+          : [0, 1, 2, 3],
       })
       .onGet(() => {
         return this.current(this.Thermostat.TargetHeatingCoolingState)
@@ -441,8 +444,8 @@ export class Thermostats extends deviceBase {
       this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} parseStatus CoolingThresholdTemperature: ${toCelsiusWithOverride(this.device.changeableValues!.coolSetpoint, Number(this.Thermostat.TemperatureDisplayUnits), this.platform.config.options?.convertUnits)}`)
     }
 
-    this.Thermostat.TargetHeatingCoolingState = HomeKitModes[this.device.changeableValues!.mode]
-    this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} parseStatus TargetHeatingCoolingState: ${HomeKitModes[this.device.changeableValues!.mode]}`)
+    this.Thermostat.TargetHeatingCoolingState = shownMode(this.device)
+    this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} parseStatus TargetHeatingCoolingState: ${this.Thermostat.TargetHeatingCoolingState}`)
 
     /**
      * The CurrentHeatingCoolingState is either 'Heat', 'Cool', or 'Off'
@@ -636,7 +639,7 @@ export class Thermostats extends deviceBase {
         }
         // for Round  the 'Auto' feature is enabled via the special mode so only flip this bit when
         // the heating/cooling state is set to  `Auto
-        if (next.TargetHeatingCoolingState === this.hap.Characteristic.TargetHeatingCoolingState.AUTO) {
+        if (payload.mode === ResideoModes.Auto) {
           payload.autoChangeoverActive = true
           this.debugLog(
             `${this.device.deviceClass} ${this.accessory.displayName} Heating/Cooling state set to Auto for`

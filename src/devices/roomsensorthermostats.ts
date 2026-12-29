@@ -16,7 +16,7 @@ import { debounceTime, skipWhile, take, tap } from 'rxjs/operators'
 import { DeviceURL } from '../settings.js'
 import { HomeKitModes, ResideoModes, toCelsiusWithOverride, toFahrenheit } from '../utils.js'
 import { deviceBase } from './device.js'
-import { withChange } from './thermostat-change.js'
+import { shownMode, withChange } from './thermostat-change.js'
 
 /**
  * Platform Accessory
@@ -31,7 +31,7 @@ export class RoomSensorThermostat extends deviceBase {
     TargetTemperature: CharacteristicValue
     CurrentTemperature: CharacteristicValue
     TemperatureDisplayUnits: CharacteristicValue
-    TargetHeatingCoolingState: CharacteristicValue
+    TargetHeatingCoolingState?: CharacteristicValue
     CurrentHeatingCoolingState: CharacteristicValue
     CoolingThresholdTemperature: CharacteristicValue
     HeatingThresholdTemperature: CharacteristicValue
@@ -166,7 +166,10 @@ export class RoomSensorThermostat extends deviceBase {
     this.Thermostat.Service
       .getCharacteristic(this.hap.Characteristic.TargetHeatingCoolingState)
       .setProps({
-        validValues: TargetState,
+        // All of them for a thermostat which does not say what it has
+        validValues: TargetState.length > 0
+          ? TargetState
+          : [0, 1, 2, 3],
       })
       .onGet(() => {
         return this.current(this.Thermostat.TargetHeatingCoolingState)
@@ -311,7 +314,7 @@ export class RoomSensorThermostat extends deviceBase {
       this.Thermostat.CoolingThresholdTemperature = toCelsiusWithOverride(this.device.changeableValues!.coolSetpoint, Number(this.Thermostat.TemperatureDisplayUnits), this.platform.config.options?.convertUnits)
     }
 
-    this.Thermostat.TargetHeatingCoolingState = HomeKitModes[this.device.changeableValues!.mode]
+    this.Thermostat.TargetHeatingCoolingState = shownMode(this.device)
 
     /**
      * The CurrentHeatingCoolingState is either 'Heat', 'Cool', or 'Off'

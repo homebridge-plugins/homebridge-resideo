@@ -661,6 +661,20 @@ describe('thermostat', () => {
     await until(() => expect(sent()[0]?.[1]).toMatchObject({ coolSetpoint: 73, heatSetpoint: 72 }))
   })
 
+  it('shows heat, and not off, while it heats in a mode Matter does not have', async () => {
+    const { platform } = await start({
+      devices: [
+        {
+          ...thermostat,
+          changeableValues: { ...thermostat.changeableValues, mode: 'Other' },
+        },
+      ],
+    })
+    await started(platform, id)
+
+    expect(state().systemMode).toBe(4)
+  })
+
   it('has no auto mode when the thermostat has none', async () => {
     const { platform } = await start({
       devices: [
