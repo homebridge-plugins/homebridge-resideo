@@ -5,7 +5,7 @@
 import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
 
 import type { ResideoPlatform } from '../Platform.HAP.js'
-import type { accessoryValue, devicesConfig, location, resideoDevice, sensorAccessory, T9groups } from '../settings.js'
+import type { devicesConfig, location, resideoDevice, sensorAccessory, T9groups } from '../settings.js'
 
 import { interval, Subject } from 'rxjs'
 import { skipWhile } from 'rxjs/operators'
@@ -31,19 +31,20 @@ export class RoomSensors extends deviceBase {
   private OccupancySensor?: {
     Name: CharacteristicValue
     Service: Service
-    OccupancyDetected: CharacteristicValue
+    /** Undefined until Resideo has given it, as the values below */
+    OccupancyDetected?: CharacteristicValue
   }
 
   private HumiditySensor?: {
     Name: CharacteristicValue
     Service: Service
-    CurrentRelativeHumidity: CharacteristicValue
+    CurrentRelativeHumidity?: CharacteristicValue
   }
 
   private TemperatureSensor?: {
     Name: CharacteristicValue
     Service: Service
-    CurrentTemperature: CharacteristicValue
+    CurrentTemperature?: CharacteristicValue
   }
 
   TemperatureDisplayUnits!: CharacteristicValue
@@ -111,13 +112,16 @@ export class RoomSensors extends deviceBase {
       this.OccupancySensor = {
         Name: accessory.context.OccupancySensor.Name ?? `${accessory.displayName} Occupancy Sensor`,
         Service: accessory.getService(this.hap.Service.OccupancySensor) ?? accessory.addService(this.hap.Service.OccupancySensor) as Service,
-        OccupancyDetected: accessory.context.OccupancyDetected ?? this.hap.Characteristic.OccupancyDetected.OCCUPANCY_NOT_DETECTED,
       }
       accessory.context.OccupancySensor = this.OccupancySensor as object
 
       // Initialize Occupancy Sensor Characteristic
       this.OccupancySensor.Service
         .setCharacteristic(this.hap.Characteristic.Name, this.OccupancySensor.Name)
+        .getCharacteristic(this.hap.Characteristic.OccupancyDetected)
+        .onGet(() => {
+          return this.current(this.OccupancySensor!.OccupancyDetected)
+        })
     }
 
     // Initialize Temperature Sensor Service
@@ -139,7 +143,6 @@ export class RoomSensors extends deviceBase {
       this.TemperatureSensor = {
         Name: accessory.context.TemperatureSensor.Name ?? `${accessory.displayName} Temperature Sensor`,
         Service: accessory.getService(this.hap.Service.TemperatureSensor) ?? accessory.addService(this.hap.Service.TemperatureSensor) as Service,
-        CurrentTemperature: accessory.context.CurrentTemperature ?? 20,
       }
       accessory.context.TemperatureSensor = this.TemperatureSensor as object
 
@@ -176,7 +179,6 @@ export class RoomSensors extends deviceBase {
       this.HumiditySensor = {
         Name: accessory.context.HumiditySensor.Name ?? `${accessory.displayName} Humidity Sensor`,
         Service: accessory.getService(this.hap.Service.HumiditySensor) ?? accessory.addService(this.hap.Service.HumiditySensor) as Service,
-        CurrentRelativeHumidity: accessory.context.CurrentRelativeHumidity ?? 50,
       }
       accessory.context.HumiditySensor = this.HumiditySensor as object
 
@@ -212,13 +214,10 @@ export class RoomSensors extends deviceBase {
    */
   async parseStatus(): Promise<void> {
     // Get the accessory value
-    const accessoryValue = this.sensorAccessory?.accessoryValue as accessoryValue
-      ?? {
-        batteryStatus: 'Ok',
-        indoorTemperature: 20,
-        indoorHumidity: 50,
-        occupancyDet: false,
-      }
+    const accessoryValue = this.sensorAccessory?.accessoryValue
+    if (!accessoryValue) {
+      throw new Error('Resideo did not give the readings of this room sensor')
+    }
 
     // Set Room Sensor State
     if (accessoryValue.batteryStatus.startsWith('Ok')) {
@@ -231,7 +230,9 @@ export class RoomSensors extends deviceBase {
     // Set Temperature Sensor State
     if (!this.device.thermostat?.roomsensor?.hide_temperature) {
       if (this.TemperatureSensor) {
-        this.TemperatureSensor.CurrentTemperature = toCelsiusWithOverride(accessoryValue.indoorTemperature, 1, this.platform.config.options?.convertUnits)
+        this.TemperatureSensor.CurrentTemperature = typeof accessoryValue.indoorTemperature === 'number'
+          ? toCelsiusWithOverride(accessoryValue.indoorTemperature, 1, this.platform.config.options?.convertUnits)
+          : undefined
         this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.accessory.displayName} CurrentTemperature: ${this.TemperatureSensor.CurrentTemperature}°c`)
       }
     }
@@ -263,7 +264,7 @@ export class RoomSensors extends deviceBase {
   async refreshStatus(attempt = 0): Promise<void> {
     try {
       const roomsensors = await this.platform.getCurrentSensorData(this.location, this.device, this.group)
-      this.sensorAccessory = roomsensors[this.roomId][this.accessoryId]
+      this.sensorAccessory = roomsensors[this.roomId]?.[this.accessoryId]
       await this.parseStatus()
       await this.updateHomeKitCharacteristics()
       this.statusReceived('refreshStatus')

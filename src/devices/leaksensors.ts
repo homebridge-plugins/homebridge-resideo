@@ -5,7 +5,7 @@
 import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
 
 import type { ResideoPlatform } from '../Platform.HAP.js'
-import type { CurrentSensorReadings, devicesConfig, location, resideoDevice } from '../settings.js'
+import type { devicesConfig, location, resideoDevice } from '../settings.js'
 
 import { interval, Subject } from 'rxjs'
 import { skipWhile } from 'rxjs/operators'
@@ -42,13 +42,13 @@ export class LeakSensor extends deviceBase {
   private HumiditySensor?: {
     Name: CharacteristicValue
     Service: Service
-    CurrentRelativeHumidity: CharacteristicValue
+    CurrentRelativeHumidity?: CharacteristicValue
   }
 
   private TemperatureSensor?: {
     Name: CharacteristicValue
     Service: Service
-    CurrentTemperature: CharacteristicValue
+    CurrentTemperature?: CharacteristicValue
   }
 
   // Sensor Update
@@ -144,7 +144,6 @@ export class LeakSensor extends deviceBase {
       this.TemperatureSensor = {
         Name: accessory.context.TemperatureSensor.Name ?? `${accessory.displayName} Temperature Sensor`,
         Service: accessory.getService(this.hap.Service.TemperatureSensor) ?? accessory.addService(this.hap.Service.TemperatureSensor) as Service,
-        CurrentTemperature: accessory.context.CurrentTemperature ?? 20,
       }
       accessory.context.TemperatureSensor = this.TemperatureSensor as object
 
@@ -181,7 +180,6 @@ export class LeakSensor extends deviceBase {
       this.HumiditySensor = {
         Name: accessory.context.HumiditySensor.Name ?? `${accessory.displayName} Humidity Sensor`,
         Service: accessory.getService(this.hap.Service.HumiditySensor) ?? accessory.addService(this.hap.Service.HumiditySensor) as Service,
-        CurrentRelativeHumidity: accessory.context.CurrentRelativeHumidity ?? 50,
       }
       accessory.context.HumiditySensor = this.HumiditySensor as object
 
@@ -244,12 +242,13 @@ export class LeakSensor extends deviceBase {
       }
     }
 
-    const currentSensorReadings = this.device.currentSensorReadings as CurrentSensorReadings ?? { temperature: 20, humidity: 50 }
+    // Undefined for a reading which Resideo does not give
+    const { temperature, humidity } = this.device.currentSensorReadings ?? {}
 
     // Temperature Service
     if (!this.device.leaksensor?.hide_temperature) {
       if (this.TemperatureSensor) {
-        this.TemperatureSensor.CurrentTemperature = currentSensorReadings.temperature
+        this.TemperatureSensor.CurrentTemperature = temperature
         this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} CurrentTemperature: ${this.TemperatureSensor.CurrentTemperature}°`)
       }
     }
@@ -257,7 +256,7 @@ export class LeakSensor extends deviceBase {
     // Humidity Service
     if (!this.device.leaksensor?.hide_humidity) {
       if (this.HumiditySensor) {
-        this.HumiditySensor.CurrentRelativeHumidity = currentSensorReadings.humidity
+        this.HumiditySensor.CurrentRelativeHumidity = humidity ?? this.device.indoorHumidity
         this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} CurrentRelativeHumidity: ${this.HumiditySensor.CurrentRelativeHumidity}%`)
       }
     }

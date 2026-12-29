@@ -624,6 +624,19 @@ describe('thermostat', () => {
     await until(() => expect(state().localTemperature).toBe(2222))
   })
 
+  it('has no humidity, and not 0%, when Resideo does not give it any more', async () => {
+    const device: Record<string, any> = structuredClone(thermostat)
+    const { platform } = await start({
+      devices: [device],
+    })
+    await started(platform, id)
+
+    device.indoorHumidity = null
+    await platform.matterDevices.get(id).refresh()
+
+    await until(() => expect(stateOf(id, 'relativeHumidityMeasurement', 'humidity').measuredValue).toBeNull())
+  })
+
   it('sends the mode and both temperatures in one request', async () => {
     const { platform, sent } = await start({
       devices: [thermostat],

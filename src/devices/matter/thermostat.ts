@@ -125,7 +125,9 @@ export class MatterThermostat extends MatterDevice {
       },
       humidity: {
         relativeHumidityMeasurement: {
-          measuredValue: Math.round((this.humidity ?? 0) * 100),
+          measuredValue: this.humidity === undefined
+            ? null
+            : Math.round(this.humidity * 100),
         },
       },
     }

@@ -115,7 +115,14 @@ let device: deviceBase | undefined
 /** A device in HomeKit, with Resideo within reach or not */
 async function start(name: string, reachable: boolean, own: object = {}) {
   const api = new HomebridgeAPI()
-  const internet = { reachable, rooms: true }
+  const internet = {
+    reachable,
+    rooms: true,
+    /** What Resideo says about the room */
+    list: [
+      [sensor],
+    ] as unknown,
+  }
   const { status, build } = builders[name]
   const answer = async (data: unknown, works = true) => {
     if (!internet.reachable || !works) {
@@ -138,9 +145,7 @@ async function start(name: string, reachable: boolean, own: object = {}) {
           : status),
       }),
     },
-    getCurrentSensorData: () => answer([
-      [sensor],
-    ], internet.rooms),
+    getCurrentSensorData: () => answer(internet.list, internet.rooms),
     refreshAccessToken: vi.fn(),
   } as unknown as ResideoPlatform
   const accessory = new api.platformAccessory(name, api.hap.uuid.generate(name))
@@ -228,5 +233,35 @@ describe('a room sensor thermostat', () => {
     await poll(3)
 
     expect((await values()).shown).toBe(0)
+  })
+})
+
+describe('a room sensor', () => {
+  it.each([
+    [
+      'is no longer in its room',
+      [[]],
+    ],
+    ['is no longer in the list, and its room neither', []],
+    [
+      'has no readings',
+      [
+        [
+          { ...sensor, accessoryValue: undefined },
+        ],
+      ],
+    ],
+  ])('says no response when it %s, until Resideo has it again', async (_, list) => {
+    const { internet, poll, values } = await start('room sensor', true)
+    const { shown } = await values()
+    const { list: complete } = internet
+
+    internet.list = list
+    await poll(3)
+    expect(await values()).toEqual({ shown: 0, noResponse: shown })
+
+    internet.list = complete
+    await poll()
+    expect(await values()).toEqual({ shown, noResponse: 0 })
   })
 })

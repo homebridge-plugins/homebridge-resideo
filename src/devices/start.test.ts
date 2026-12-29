@@ -7,6 +7,7 @@ import type { deviceBase } from './device.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HomebridgeAPI } from '../../node_modules/homebridge/dist/api.js'
+import { LeakSensor } from './leaksensors.js'
 import { RoomSensors } from './roomsensors.js'
 import { RoomSensorThermostat } from './roomsensorthermostats.js'
 import { Thermostats } from './thermostats.js'
@@ -64,11 +65,24 @@ const builders = {
     ...structuredClone(thermostat),
     ...own,
   } as any),
-  roomThermostat: (own: object = {}): Build => (platform, accessory) => new RoomSensorThermostat(platform, accessory, location, {
+  roomThermostat: (own: object = {}, room: object = {}): Build => (platform, accessory) => new RoomSensorThermostat(platform, accessory, location, {
     ...structuredClone(thermostat),
     ...own,
-  } as any, structuredClone(sensor), { id: 0 }),
-  roomSensor: (): Build => (platform, accessory) => new RoomSensors(platform, accessory, location, structuredClone(thermostat) as any, structuredClone(sensor), { id: 0 }),
+  } as any, {
+    ...structuredClone(sensor),
+    ...room,
+  }, { id: 0 }),
+  roomSensor: (own: object = {}): Build => (platform, accessory) => new RoomSensors(platform, accessory, location, structuredClone(thermostat) as any, {
+    ...structuredClone(sensor),
+    ...own,
+  }, { id: 0 }),
+  leakDetector: (own: object = {}): Build => (platform, accessory) => new LeakSensor(platform, accessory, location, {
+    deviceID: 'leak-1',
+    deviceClass: 'LeakDetector',
+    deviceType: 'Test',
+    waterPresent: false,
+    ...own,
+  } as any),
 }
 
 let device: deviceBase
@@ -170,5 +184,41 @@ describe('a room sensor which has just started', () => {
     expect(await read('OccupancySensor', 'OccupancyDetected')).toBe(1)
     expect(await read('TemperatureSensor', 'CurrentTemperature')).toBeCloseTo(25, 0)
     expect(await read('HumiditySensor', 'CurrentRelativeHumidity')).toBe(61)
+  })
+})
+
+describe('readings which Resideo does not give', () => {
+  it('are no response for a room sensor', async () => {
+    const { read } = await start(builders.roomSensor({ accessoryValue: undefined }))
+
+    expect(await read('OccupancySensor', 'OccupancyDetected')).toBe(NO_RESPONSE)
+    expect(await read('TemperatureSensor', 'CurrentTemperature')).toBe(NO_RESPONSE)
+    expect(await read('HumiditySensor', 'CurrentRelativeHumidity')).toBe(NO_RESPONSE)
+  })
+
+  it('are no response for a room sensor with only some of them', async () => {
+    const { read } = await start(builders.roomSensor({
+      accessoryValue: { batteryStatus: 'Ok', occupancyDet: true },
+    }))
+
+    expect(await read('OccupancySensor', 'OccupancyDetected')).toBe(1)
+    expect(await read('TemperatureSensor', 'CurrentTemperature')).toBe(NO_RESPONSE)
+    expect(await read('HumiditySensor', 'CurrentRelativeHumidity')).toBe(NO_RESPONSE)
+  })
+
+  it('are no response for the thermostat of a room, which can still be controlled', async () => {
+    const { read } = await start(builders.roomThermostat({ indoorHumidity: 45 }, { accessoryValue: undefined }))
+
+    expect(await read('Thermostat', 'CurrentTemperature')).toBe(NO_RESPONSE)
+    expect(await read('HumiditySensor', 'CurrentRelativeHumidity')).toBe(NO_RESPONSE)
+    expect(await read('Thermostat', 'TargetHeatingCoolingState')).toBe(1)
+    expect(await read('Thermostat', 'TargetTemperature')).toBe(18)
+  })
+
+  it('are no response for a leak detector', async () => {
+    const { read } = await start(builders.leakDetector({ indoorHumidity: 48 }))
+
+    expect(await read('TemperatureSensor', 'CurrentTemperature')).toBe(NO_RESPONSE)
+    expect(await read('HumiditySensor', 'CurrentRelativeHumidity')).toBe(48)
   })
 })

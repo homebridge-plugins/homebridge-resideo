@@ -5,7 +5,7 @@
 import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge'
 
 import type { ResideoPlatform } from '../Platform.HAP.js'
-import type { accessoryValue, devicesConfig, location, payload, resideoDevice, sensorAccessory, T9groups } from '../settings.js'
+import type { devicesConfig, location, payload, resideoDevice, sensorAccessory, T9groups } from '../settings.js'
 import type { CommandQueue } from './matter/command-queue.js'
 import type { CurrentMode } from './shared-thermostat.js'
 import type { ThermostatValues } from './thermostat-change.js'
@@ -31,7 +31,8 @@ export class RoomSensorThermostat extends deviceBase {
     Name: CharacteristicValue
     Service: Service
     TargetTemperature: CharacteristicValue
-    CurrentTemperature: CharacteristicValue
+    /** Undefined when Resideo does not give the temperature of the room */
+    CurrentTemperature?: CharacteristicValue
     TemperatureDisplayUnits: CharacteristicValue
     TargetHeatingCoolingState?: CharacteristicValue
     CurrentHeatingCoolingState?: CharacteristicValue
@@ -42,7 +43,7 @@ export class RoomSensorThermostat extends deviceBase {
   private HumiditySensor?: {
     Name: CharacteristicValue
     Service: Service
-    CurrentRelativeHumidity: CharacteristicValue
+    CurrentRelativeHumidity?: CharacteristicValue
   }
 
   // Others - T9 Only
@@ -88,7 +89,6 @@ export class RoomSensorThermostat extends deviceBase {
       Name: accessory.context.Thermostat.Name ?? `${accessory.displayName} Thermostat`,
       Service: accessory.getService(this.hap.Service.Thermostat) ?? this.accessory.addService(this.hap.Service.Thermostat) as Service,
       TargetTemperature: accessory.context.TargetTemperature ?? 20,
-      CurrentTemperature: accessory.context.CurrentTemperature ?? 20,
       // The temperature limits below need the unit, so it cannot wait for the first status
       TemperatureDisplayUnits: device.units === undefined
         ? accessory.context.TemperatureDisplayUnits
@@ -181,6 +181,12 @@ export class RoomSensorThermostat extends deviceBase {
       .onSet(this.setTargetHeatingCoolingState.bind(this))
 
     this.Thermostat.Service
+      .getCharacteristic(this.hap.Characteristic.CurrentTemperature)
+      .onGet(() => {
+        return this.current(this.Thermostat.CurrentTemperature)
+      })
+
+    this.Thermostat.Service
       .getCharacteristic(this.hap.Characteristic.CurrentHeatingCoolingState)
       .onGet(() => {
         return this.current(this.Thermostat.CurrentHeatingCoolingState)
@@ -226,7 +232,6 @@ export class RoomSensorThermostat extends deviceBase {
       this.HumiditySensor = {
         Name: accessory.context.HumiditySensor.Name ?? `${accessory.displayName} Humidity Sensor`,
         Service: accessory.getService(this.hap.Service.HumiditySensor) ?? accessory.addService(this.hap.Service.HumiditySensor) as Service,
-        CurrentRelativeHumidity: accessory.context.CurrentRelativeHumidity ?? 50,
       }
       accessory.context.HumiditySensor = this.HumiditySensor as object
 
@@ -357,19 +362,16 @@ export class RoomSensorThermostat extends deviceBase {
    * Parse the temperature and humidity of the room
    */
   private parseSensorStatus(): void {
-    if (this.sensorAccessory) {
-      const accessoryValue = this.sensorAccessory.accessoryValue as accessoryValue
-        ?? { indoorTemperature: 20, indoorHumidity: 50 }
+    const { indoorTemperature, indoorHumidity } = this.sensorAccessory?.accessoryValue ?? {}
 
-      this.Thermostat.CurrentTemperature = toCelsiusWithOverride(accessoryValue.indoorTemperature, 1, this.platform.config.options?.convertUnits)
-      this.debugLog(`${this.sensorAccessory.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} CurrentTemperature: ${this.Thermostat.CurrentTemperature}`)
+    this.Thermostat.CurrentTemperature = typeof indoorTemperature === 'number'
+      ? toCelsiusWithOverride(indoorTemperature, 1, this.platform.config.options?.convertUnits)
+      : undefined
+    this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} CurrentTemperature: ${this.Thermostat.CurrentTemperature}`)
 
-      if (!this.device.thermostat?.hide_humidity && accessoryValue.indoorHumidity) {
-        if (this.HumiditySensor) {
-          this.HumiditySensor!.CurrentRelativeHumidity = accessoryValue.indoorHumidity
-          this.debugLog(`${this.sensorAccessory.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} CurrentRelativeHumidity: ${this.HumiditySensor.CurrentRelativeHumidity}`)
-        }
-      }
+    if (this.HumiditySensor) {
+      this.HumiditySensor.CurrentRelativeHumidity = indoorHumidity || undefined
+      this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} CurrentRelativeHumidity: ${this.HumiditySensor.CurrentRelativeHumidity}`)
     }
   }
 
