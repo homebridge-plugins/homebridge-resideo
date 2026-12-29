@@ -655,12 +655,25 @@ export class RoomSensorThermostat extends deviceBase {
     // throw new this.api.hap.HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
   }
 
+  /**
+   * Whether this mode has to go to Resideo. Not when the thermostat has it, as
+   * that would end its schedule. "Off" always goes: somebody can have turned the
+   * thermostat on since the last status, and then it would go on heating.
+   */
+  private needsSending(mode: CharacteristicValue): boolean {
+    return mode === this.hap.Characteristic.TargetHeatingCoolingState.OFF
+      || mode !== HomeKitModes[this.device.changeableValues!.mode]
+      // The change which is on its way can be of another mode
+      || this.thermostatChanges.busy
+  }
+
   async setTargetHeatingCoolingState(value: CharacteristicValue): Promise<void> {
     this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} Set TargetHeatingCoolingState: ${value}`)
 
-    // A change which is on its way can be of another mode
-    if (value !== HomeKitModes[this.device.changeableValues!.mode] || this.thermostatChanges.busy) {
+    if (value !== HomeKitModes[this.device.changeableValues!.mode]) {
       this.doRoomUpdate.next()
+    }
+    if (this.needsSending(value)) {
       await this.request(this.thermostatChanges, { TargetHeatingCoolingState: value })
     }
   }

@@ -916,14 +916,25 @@ export class Thermostats extends deviceBase {
     }
   }
 
+  /**
+   * Whether this mode has to go to Resideo. Not when the thermostat has it, as
+   * that would end its schedule. "Off" always goes: somebody can have turned the
+   * thermostat on since the last status, and then it would go on heating.
+   */
+  private needsSending(mode: CharacteristicValue): boolean {
+    return mode === this.hap.Characteristic.TargetHeatingCoolingState.OFF
+      || mode !== HomeKitModes[this.device.changeableValues!.mode]
+      // The change which is on its way can be of another mode
+      || this.thermostatChanges.busy
+  }
+
   async setTargetHeatingCoolingState(value: CharacteristicValue): Promise<void> {
     this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} Set TargetHeatingCoolingState: ${value}`)
 
     if (this.device.thermostat?.roompriority?.deviceType === 'Thermostat' && this.device.deviceModel === 'T9-T10') {
       this.doRoomUpdate.next()
     }
-    // A change which is on its way can be of another mode
-    if (value !== HomeKitModes[this.device.changeableValues!.mode] || this.thermostatChanges.busy) {
+    if (this.needsSending(value)) {
       await this.request(this.thermostatChanges, { TargetHeatingCoolingState: value })
     }
   }

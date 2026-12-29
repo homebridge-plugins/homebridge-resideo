@@ -228,6 +228,29 @@ describe.each(Object.keys(builders))('a %s in HomeKit', (name) => {
     expect(await read('mode')).toBe(OFF)
   })
 
+  it('turns off when somebody turned it on since the last status', async () => {
+    const { sent, status, write } = await start(name, {
+      changeableValues: { ...heating.changeableValues, mode: 'Off' },
+    })
+    status.changeableValues.mode = 'Heat'
+
+    const answer = write('mode', OFF)
+    await seconds(1)
+
+    expect(await answer).toBe('done')
+    expect(sent().map(({ mode }) => mode)).toEqual(['Off'])
+  })
+
+  it('does not send another mode which it already has, as that ends the schedule', async () => {
+    const { sent, write } = await start(name)
+
+    const answer = write('mode', HEAT)
+    await seconds(1)
+
+    expect(await answer).toBe('done')
+    expect(sent()).toEqual([])
+  })
+
   it('stays on when it is turned off and on again at once', async () => {
     const { read, sent, write } = await start(name)
 
