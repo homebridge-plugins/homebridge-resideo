@@ -1,0 +1,297 @@
+/* eslint-disable antfu/no-import-dist, antfu/no-import-node-modules-by-path --
+ * Homebridge's package has no other way to its own API class, which gives these
+ * tests real HomeKit accessories */
+import type { ResideoPlatform } from '../Platform.HAP.js'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { HomebridgeAPI } from '../../node_modules/homebridge/dist/api.js'
+import { RoomSensorThermostat } from './roomsensorthermostats.js'
+import { Thermostats } from './thermostats.js'
+
+const OFF = 0
+const HEAT = 1
+const COOL = 2
+const AUTO = 3
+const NO_RESPONSE = -70402
+
+const heating = {
+  deviceID: 'LCC-1',
+  deviceClass: 'Thermostat',
+  deviceType: 'Test',
+  deviceModel: 'T9-T10',
+  units: 'Celsius',
+  indoorTemperature: 68,
+  allowedModes: ['Heat', 'Off', 'Cool', 'Auto'],
+  minHeatSetpoint: 5,
+  maxHeatSetpoint: 35,
+  changeableValues: { mode: 'Heat', heatSetpoint: 20, coolSetpoint: 25 },
+  operationStatus: { mode: 'Heat' },
+  // Only the first status request, unless a test asks for another
+  refreshRate: 86400,
+}
+
+const sensor = {
+  accessoryId: 1,
+  roomId: 5,
+  accessoryAttribute: {
+    type: 'IndoorAirSensor',
+    name: 'Bedroom',
+    model: '4352',
+    serialNumber: 'S1',
+    softwareRevision: '1.0',
+  },
+  accessoryValue: { indoorTemperature: 68, indoorHumidity: 50 },
+} as any
+
+const location = { locationID: 1 } as any
+
+const builders: Record<string, (platform: ResideoPlatform, accessory: any, device: any) => Thermostats | RoomSensorThermostat> = {
+  'thermostat': (platform, accessory, device) => new Thermostats(platform, accessory, location, device),
+  'room sensor thermostat': (platform, accessory, device) => new RoomSensorThermostat(platform, accessory, location, device, sensor, { id: 0 }),
+}
+
+let device: Thermostats | RoomSensorThermostat
+
+/** A thermostat in HomeKit which is heating, and the requests it makes to Resideo */
+async function start(name: string, own: object = {}) {
+  const api = new HomebridgeAPI()
+  /** What Resideo has */
+  const status = {
+    ...structuredClone(heating),
+    ...structuredClone(own),
+  } as any
+  const get = vi.fn(async () => ({
+    data: structuredClone(status),
+  }))
+  const post = vi.fn<(url: string, payload: any) => Promise<any>>(async () => ({ data: {} }))
+  const log = {
+    error: vi.fn(),
+    success: vi.fn(),
+    warn: vi.fn(),
+    info: vi.fn(),
+    debug: vi.fn(),
+  }
+  const platform = {
+    api,
+    config: { options: {} },
+    platformLogging: 'standard',
+    version: '1.0.0',
+    log,
+    httpClient: { get, post },
+    getCurrentSensorData: async () => [],
+    refreshAccessToken: vi.fn(),
+  } as unknown as ResideoPlatform
+  const accessory = new api.platformAccessory(name, api.hap.uuid.generate(name))
+  accessory.context.model = 'Test'
+  accessory.context.deviceID = 'LCC-1'
+  accessory.context.TemperatureDisplayUnits = 0
+  device = builders[name](platform, accessory, structuredClone(status))
+  await vi.advanceTimersByTimeAsync(0)
+
+  const { Characteristic, Service } = api.hap
+  const characteristic = (which: 'mode' | 'target' | 'heat' | 'cool') => accessory.getService(Service.Thermostat)!.getCharacteristic({
+    mode: Characteristic.TargetHeatingCoolingState,
+    target: Characteristic.TargetTemperature,
+    heat: Characteristic.HeatingThresholdTemperature,
+    cool: Characteristic.CoolingThresholdTemperature,
+  }[which])
+  return {
+    status,
+    get,
+    post,
+    log,
+    sent: () => post.mock.calls.map(([, payload]) => payload),
+    read: async (which: Parameters<typeof characteristic>[0]) => await characteristic(which).handleGetRequest(),
+    /** What HomeKit gets back for a command: nothing, or an error code */
+    write: (which: Parameters<typeof characteristic>[0], value: number) =>
+      characteristic(which).handleSetRequest(value).then(() => 'done', (error: number) => error),
+  }
+}
+
+const seconds = (count: number) => vi.advanceTimersByTimeAsync(count * 1000)
+
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  device.shutdown()
+  vi.useRealTimers()
+})
+
+describe.each(Object.keys(builders))('a %s in HomeKit', (name) => {
+  it('turns off', async () => {
+    const { read, sent, write } = await start(name)
+
+    const answer = write('mode', OFF)
+    await seconds(1)
+
+    expect(await answer).toBe('done')
+    expect(sent()).toEqual([
+      expect.objectContaining({ mode: 'Off', heatSetpoint: 20, coolSetpoint: 25 }),
+    ])
+    expect(await read('mode')).toBe(OFF)
+  })
+
+  it('says so when it could not be turned off, and does not show off', async () => {
+    const { log, post, read, write } = await start(name)
+    post.mockRejectedValue(new Error('connect ECONNREFUSED'))
+
+    const answer = write('mode', OFF)
+    await seconds(1)
+
+    expect(await answer).toBe(NO_RESPONSE)
+    expect(await read('mode')).toBe(HEAT)
+    expect(log.error).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('ECONNREFUSED'))
+  })
+
+  it('does not show off before Resideo has the change', async () => {
+    const { post, read, write } = await start(name)
+    post.mockImplementation(() => new Promise(() => {}))
+
+    void write('mode', OFF)
+    await seconds(1)
+
+    expect(await read('mode')).toBe(HEAT)
+  })
+
+  it.each([
+    ['target', 'Heat', 21, 20],
+    ['heat', 'Auto', 21, 20],
+    ['cool', 'Auto', 27, 25],
+  ] as const)('says so when the %s temperature could not be changed, and shows the old one', async (which, mode, value, old) => {
+    const { post, read, write } = await start(name, {
+      changeableValues: { ...heating.changeableValues, mode },
+    })
+    post.mockRejectedValue(new Error('connect ECONNREFUSED'))
+
+    const answer = write(which, value)
+    await seconds(1)
+
+    expect(await answer).toBe(NO_RESPONSE)
+    expect(await read(which)).toBe(old)
+  })
+
+  it('sends the mode and the temperature of a scene together, in either order', async () => {
+    const { read, sent, write } = await start(name)
+
+    const cooling = [
+      write('mode', COOL),
+      write('target', 23),
+    ]
+    await seconds(1)
+    const again = [
+      write('target', 22),
+      write('mode', HEAT),
+    ]
+    await seconds(1)
+
+    expect(await Promise.all([
+      ...cooling,
+      ...again,
+    ])).toEqual(['done', 'done', 'done', 'done'])
+    expect(sent()).toEqual([
+      expect.objectContaining({ mode: 'Cool', heatSetpoint: 20, coolSetpoint: 23 }),
+      expect.objectContaining({ mode: 'Heat', heatSetpoint: 22, coolSetpoint: 23 }),
+    ])
+    expect(await read('target')).toBe(22)
+  })
+
+  it('sends the temperatures for heating and cooling in auto', async () => {
+    const { read, sent, write } = await start(name)
+
+    void write('mode', AUTO)
+    void write('heat', 19)
+    void write('cool', 26)
+    await seconds(1)
+
+    expect(sent()).toEqual([
+      expect.objectContaining({ mode: 'Auto', heatSetpoint: 19, coolSetpoint: 26 }),
+    ])
+    expect(await read('heat')).toBe(19)
+    expect(await read('cool')).toBe(26)
+  })
+
+  // The next status only comes after a while, and says what Resideo has by then
+  it('turns off again right after it was turned on', async () => {
+    const { read, sent, write } = await start(name, {
+      changeableValues: { ...heating.changeableValues, mode: 'Off' },
+    })
+
+    void write('mode', HEAT)
+    await seconds(1)
+    void write('mode', OFF)
+    await seconds(1)
+
+    expect(sent().map(({ mode }) => mode)).toEqual(['Heat', 'Off'])
+    expect(await read('mode')).toBe(OFF)
+  })
+
+  it('stays on when it is turned off and on again at once', async () => {
+    const { read, sent, write } = await start(name)
+
+    void write('mode', OFF)
+    void write('mode', HEAT)
+    await seconds(1)
+
+    expect(sent().map(({ mode }) => mode)).toEqual(['Heat'])
+    expect(await read('mode')).toBe(HEAT)
+  })
+
+  it('does not go back to a status from before the change', async () => {
+    const { get, read, status, write } = await start(name, {
+      changeableValues: { ...heating.changeableValues, mode: 'Off' },
+    })
+    const old = structuredClone(status)
+    get.mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 2000))
+      return { data: old }
+    })
+
+    void device.refreshStatus()
+    void write('mode', HEAT)
+    await seconds(3)
+
+    expect(await read('mode')).toBe(HEAT)
+  })
+
+  it('does not wait for the retries of an older change before it turns off', async () => {
+    const { post, sent, write } = await start(name, { retry: true, maxRetries: 3, delayBetweenRetries: 60 })
+    post.mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
+
+    const warmer = write('target', 25)
+    await seconds(1)
+    const off = write('mode', OFF)
+    await seconds(1)
+
+    expect(await warmer).toBe(NO_RESPONSE)
+    expect(await off).toBe('done')
+    expect(sent().map(({ mode, heatSetpoint }) => [mode, heatSetpoint])).toEqual([
+      ['Heat', 25],
+      ['Off', 20],
+    ])
+  })
+
+  // HomeKit does not wait longer than 9 seconds, and then says that it failed
+  it('answers HomeKit in time with a long push rate', async () => {
+    const { write } = await start(name, { pushRate: 30 })
+    const answered = vi.fn()
+
+    void write('mode', OFF).then(answered)
+    await seconds(8)
+
+    expect(answered).toHaveBeenCalledWith('done')
+  })
+
+  it('answers a command which still waits when Homebridge shuts down', async () => {
+    const { post, write } = await start(name)
+
+    const answer = write('mode', OFF)
+    device.shutdown()
+    await seconds(1)
+
+    expect(await answer).toBe(NO_RESPONSE)
+    expect(post).not.toHaveBeenCalled()
+  })
+})

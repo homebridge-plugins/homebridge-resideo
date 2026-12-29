@@ -150,21 +150,24 @@ describe.each(['thermostat', 'room sensor thermostat'])('a change of a %s with r
   it('is sent again only as often as set', async () => {
     const { device, post } = await duringOutage(name)
 
-    await device.setTargetTemperature(21)
+    const answer = expect(device.setTargetTemperature(21)).rejects.toThrow()
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
 
     expect(post).toHaveBeenCalledTimes(4)
+    await answer
   })
 
   it('starts nothing new after Homebridge shut down', async () => {
     const { device, post } = await duringOutage(name)
 
-    await device.setTargetTemperature(21)
+    const answer = expect(device.setTargetTemperature(21)).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(1000)
     device.shutdown()
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
 
     expect(post).toHaveBeenCalledTimes(1)
     expect(vi.getTimerCount()).toBe(0)
+    await answer
   })
 })
 

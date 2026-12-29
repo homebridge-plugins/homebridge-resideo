@@ -3,16 +3,19 @@
  * device.ts: homebridge-resideo.
  */
 import type { API, CharacteristicValue, HAP, Logging, PlatformAccessory } from 'homebridge'
-import type { Subscription } from 'rxjs'
 
 import type { ResideoPlatform } from '../Platform.HAP.js'
 import type { devicesConfig, location, resideoDevice, ResideoPlatformConfig, sensorAccessory, T9groups } from '../settings.js'
 
-import { interval } from 'rxjs'
-import { skipWhile, take } from 'rxjs/operators'
+import { interval, Subscription } from 'rxjs'
+import { skipWhile, take, takeWhile } from 'rxjs/operators'
 
 import { endNoResponse, noResponse } from '../no-response.js'
 import { formatFirmwareVersion, MAX_FAILED_POLLS, MAX_TIMER_MS, safeTimerMs } from '../utils.js'
+import { CommandQueue } from './matter/command-queue.js'
+
+/** HomeKit gives up on a command after 9 seconds, so a longer 'Push Rate' cannot be used for one */
+const MAX_COMMAND_DELAY = 5
 
 // Devices keep their controlling class instance on the accessory itself,
 // the same pattern as the other plugins in this org
@@ -35,6 +38,8 @@ export abstract class deviceBase {
   /** How often each status request failed since its last good answer */
   private readonly failedPolls = new Map<string, number>()
   private hasStatus = false
+  /** How many changes Resideo has accepted. A status asked for before the last one is out of date. */
+  protected changesMade = 0
 
   /** Register a subscription so it is torn down on shutdown. */
   protected track(subscription: Subscription): Subscription {
@@ -66,6 +71,59 @@ export abstract class deviceBase {
       .subscribe(async () => {
         await again(attempt + 1)
       })))
+  }
+
+  /**
+   * A queue for commands which end up in the same request to Resideo. The new
+   * values are only kept once Resideo has them: a thermostat which could not be
+   * turned off must not say that it is off.
+   */
+  protected commandQueue<Wanted extends object>(action: string, send: (wanted: Partial<Wanted>) => Promise<void>, afterwards: () => void): CommandQueue<Wanted> {
+    const queue = new CommandQueue<Wanted>(Math.min(this.devicePushRate, MAX_COMMAND_DELAY) * 1000, async (wanted) => {
+      try {
+        await this.withRetries(() => send(wanted), () => queue.hasNewer)
+      } catch (e: any) {
+        this.resideoAPIError(e, action)
+        this.errorLog(`${this.device.deviceClass} ${this.accessory.displayName} failed ${action}, Error Message: ${JSON.stringify(e.message)}`)
+        throw e
+      } finally {
+        afterwards()
+      }
+    })
+    this.track(new Subscription(() => queue.stop()))
+    return queue
+  }
+
+  /** Resolves once Resideo has the change, so HomeKit hears about a failure */
+  protected async request<Wanted extends object>(queue: CommandQueue<Wanted>, change: Partial<Wanted>): Promise<void> {
+    try {
+      await queue.request(change)
+    } catch {
+      throw noResponse(this.hap)
+    }
+  }
+
+  /** Send a change, and again later when 'Retry' is on, unless there is a newer change by then */
+  private async withRetries(send: () => Promise<void>, isReplaced: () => boolean): Promise<void> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await send()
+      } catch (e) {
+        if (!this.device.retry || attempt >= this.deviceMaxRetries) {
+          throw e
+        }
+        const end = Date.now() + this.deviceDelayBetweenRetries
+        await new Promise<void>((resolve) => {
+          this.track(interval(100)
+            .pipe(takeWhile(() => Date.now() < end && !isReplaced()))
+            .subscribe())
+            .add(resolve)
+        })
+        if (this.stopped || isReplaced()) {
+          throw e
+        }
+      }
+    }
   }
 
   /** Resideo answered a status request, so what this device shows is right again */

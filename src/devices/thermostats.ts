@@ -6,6 +6,8 @@ import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge
 
 import type { ResideoPlatform } from '../Platform.HAP.js'
 import type { devicesConfig, fanStatus, location, payload, resideoDevice, roomPriorityStatus } from '../settings.js'
+import type { CommandQueue } from './matter/command-queue.js'
+import type { ThermostatValues } from './thermostat-change.js'
 
 // import { request } from 'undici';
 import { interval, Subject } from 'rxjs'
@@ -14,6 +16,7 @@ import { debounceTime, skipWhile, take, tap } from 'rxjs/operators'
 import { DeviceURL } from '../settings.js'
 import { HomeKitModes, ResideoModes, toCelsiusWithOverride, toFahrenheit } from '../utils.js'
 import { deviceBase } from './device.js'
+import { withChange } from './thermostat-change.js'
 
 /**
  * Platform Accessory
@@ -58,8 +61,7 @@ export class Thermostats extends deviceBase {
   thermostatSetpointStatus!: string
 
   // Thermostat Updates
-  thermostatUpdateInProgress!: boolean
-  doThermostatUpdate!: Subject<void>
+  private readonly thermostatChanges: CommandQueue<ThermostatValues>
 
   // Fan Updates
   fanStatus!: fanStatus
@@ -84,9 +86,15 @@ export class Thermostats extends deviceBase {
     // this is subject we use to track when we need to POST Room Priority changes to the Resideo API for Room Changes - T9 Only
     this.doRoomUpdate = new Subject()
     this.roomUpdateInProgress = false
-    // this is subject we use to track when we need to POST Thermostat changes to the Resideo API
-    this.doThermostatUpdate = new Subject()
-    this.thermostatUpdateInProgress = false
+    // The mode and temperatures which still have to go to the Resideo API
+    this.thermostatChanges = this.commandQueue<ThermostatValues>('pushChanges', wanted => this.pushChanges(wanted), () => {
+      this.track(interval(15000)
+        .pipe(skipWhile(() => this.thermostatUpdateInProgress))
+        .pipe(take(this.deviceMaxRetries))
+        .subscribe(async () => {
+          await this.refreshStatus()
+        }))
+    })
     // this is subject we use to track when we need to POST Fan changes to the Resideo API
     this.doFanUpdate = new Subject()
     this.fanUpdateInProgress = false
@@ -358,31 +366,6 @@ export class Thermostats extends deviceBase {
             }))
         })
     }
-    this.doThermostatUpdate
-      .pipe(
-        tap(() => {
-          this.thermostatUpdateInProgress = true
-        }),
-        debounceTime(this.devicePushRate * 1000),
-      )
-      .subscribe(async () => {
-        try {
-          await this.pushChanges()
-        } catch (e: any) {
-          const action = 'pushChanges'
-          this.resideoAPIError(e, action)
-          this.platform.refreshAccessToken()
-          this.apiError(e)
-        }
-        this.thermostatUpdateInProgress = false
-        // Refresh the status from the API
-        this.track(interval(15000)
-          .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-          .pipe(take(this.deviceMaxRetries))
-          .subscribe(async () => {
-            await this.refreshStatus()
-          }))
-      })
     if (device.settings?.fan && !device.thermostat?.hide_fan) {
       this.doFanUpdate
         .pipe(
@@ -403,6 +386,11 @@ export class Thermostats extends deviceBase {
             }))
         })
     }
+  }
+
+  /** Whether a change of the mode or a temperature is not at Resideo yet */
+  private get thermostatUpdateInProgress(): boolean {
+    return this.thermostatChanges.busy
   }
 
   /**
@@ -519,10 +507,16 @@ export class Thermostats extends deviceBase {
    * Asks the Resideo Home API for the latest device information
    */
   async refreshStatus(attempt = 0): Promise<void> {
+    const { changesMade } = this
     try {
       const device: any = await this.getDeviceStatus()
       const fanStatus: any = await this.getFanStatus()
       const roomPriorityStatus: any = await this.getRoomPriorityStatus()
+      // Resideo accepted a change in the meantime, so this is from before it
+      if (changesMade !== this.changesMade) {
+        this.statusReceived('refreshStatus')
+        return
+      }
       // Keep this device's own settings from the config, like the fan mode mapping (#949)
       this.device = {
         ...this.device,
@@ -590,141 +584,157 @@ export class Thermostats extends deviceBase {
   }
 
   /**
-   * Pushes the requested changes to the Resideo API
+   * Pushes the requested changes to the Resideo API, and shows them once it has them
    */
-  async pushChanges(attempt = 0): Promise<void> {
-    try {
-      const payload = {} as payload
-      // Only include mode on certain models
-      switch (this.device.deviceModel) {
-        case 'Unknown':
-          this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} didn't send TargetHeatingCoolingState, Model:  ${this.device.deviceModel}`)
-          break
-        default:
-          payload.mode = await this.ResideoMode()
+  private async pushChanges(wanted: Partial<ThermostatValues>): Promise<void> {
+    const next = withChange(this.Thermostat, wanted)
+    const payload = {} as payload
+    // Only include mode on certain models
+    switch (this.device.deviceModel) {
+      case 'Unknown':
+        this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} didn't send TargetHeatingCoolingState, Model:  ${this.device.deviceModel}`)
+        break
+      default:
+        payload.mode = await this.ResideoMode(wanted.TargetHeatingCoolingState)
+        this.debugLog(
+          `${this.device.deviceClass} ${this.accessory.displayName} send TargetHeatingCoolingState: ${payload.mode}`,
+        )
+    }
+
+    // Only include thermostatSetpointStatus on certain models
+    switch (this.device.deviceModel) {
+      case 'Round':
+        this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} didn't send thermostatSetpointStatus, Model: ${this.device.deviceModel}`)
+        break
+      default:
+        this.pushChangesthermostatSetpointStatus()
+        payload.thermostatSetpointStatus = this.thermostatSetpointStatus
+        if (this.thermostatSetpointStatus === 'TemporaryHold') {
+          this.warnLog(
+            `${this.device.deviceClass} ${this.accessory.displayName} send thermostatSetpointStatus: `
+            + `${payload.thermostatSetpointStatus}, Model: ${this.device.deviceModel}`,
+          )
+        } else {
           this.debugLog(
-            `${this.device.deviceClass} ${this.accessory.displayName} send TargetHeatingCoolingState: ${payload.mode}`,
+            `${this.device.deviceClass} ${this.accessory.displayName} send thermostatSetpointStatus: `
+            + `${payload.thermostatSetpointStatus}, Model: ${this.device.deviceModel}`,
           )
-      }
+        }
+    }
 
-      // Only include thermostatSetpointStatus on certain models
-      switch (this.device.deviceModel) {
-        case 'Round':
-          this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} didn't send thermostatSetpointStatus, Model: ${this.device.deviceModel}`)
-          break
-        default:
-          this.pushChangesthermostatSetpointStatus()
-          payload.thermostatSetpointStatus = this.thermostatSetpointStatus
-          if (this.thermostatSetpointStatus === 'TemporaryHold') {
-            this.warnLog(
-              `${this.device.deviceClass} ${this.accessory.displayName} send thermostatSetpointStatus: `
-              + `${payload.thermostatSetpointStatus}, Model: ${this.device.deviceModel}`,
-            )
-          } else {
-            this.debugLog(
-              `${this.device.deviceClass} ${this.accessory.displayName} send thermostatSetpointStatus: `
-              + `${payload.thermostatSetpointStatus}, Model: ${this.device.deviceModel}`,
-            )
-          }
-      }
-
-      switch (this.device.deviceModel) {
-        case 'Round':
-        case 'D6':
-          if (this.deviceLogging.includes('debug')) {
-            this.warnLog(`${this.device.deviceClass} ${this.accessory.displayName} set autoChangeoverActive, Model: ${this.device.deviceModel}`)
-          }
-          // for Round  the 'Auto' feature is enabled via the special mode so only flip this bit when
-          // the heating/cooling state is set to  `Auto
-          if (this.Thermostat.TargetHeatingCoolingState === this.hap.Characteristic.TargetHeatingCoolingState.AUTO) {
-            payload.autoChangeoverActive = true
-            this.debugLog(
-              `${this.device.deviceClass} ${this.accessory.displayName} Heating/Cooling state set to Auto for`
-              + ` Model: ${this.device.deviceModel}, Force autoChangeoverActive: ${payload.autoChangeoverActive}`,
-            )
-          } else {
-            payload.autoChangeoverActive = this.device.changeableValues?.autoChangeoverActive
-            this.debugLog(
-              `${this.device.deviceClass} ${this.accessory.displayName} Heating/cooling state not set to Auto for`
-              + ` Model: ${this.device.deviceModel}, Using device setting`
-              + ` autoChangeoverActive: ${this.device.changeableValues!.autoChangeoverActive}`,
-            )
-          }
-          break
-        case 'Unknown':
-          this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} do not send autoChangeoverActive, Model: ${this.device.deviceModel}`)
-          break
-        default:
-          payload.autoChangeoverActive = this.device.changeableValues!.autoChangeoverActive
+    switch (this.device.deviceModel) {
+      case 'Round':
+      case 'D6':
+        if (this.deviceLogging.includes('debug')) {
+          this.warnLog(`${this.device.deviceClass} ${this.accessory.displayName} set autoChangeoverActive, Model: ${this.device.deviceModel}`)
+        }
+        // for Round  the 'Auto' feature is enabled via the special mode so only flip this bit when
+        // the heating/cooling state is set to  `Auto
+        if (next.TargetHeatingCoolingState === this.hap.Characteristic.TargetHeatingCoolingState.AUTO) {
+          payload.autoChangeoverActive = true
           this.debugLog(
-            `${this.device.deviceClass} ${this.accessory.displayName} set autoChangeoverActive to ${this.device.changeableValues!.autoChangeoverActive} for Model: ${this.device.deviceModel}`,
+            `${this.device.deviceClass} ${this.accessory.displayName} Heating/Cooling state set to Auto for`
+            + ` Model: ${this.device.deviceModel}, Force autoChangeoverActive: ${payload.autoChangeoverActive}`,
           )
-      }
-
-      switch (this.device.deviceModel) {
-        case 'Unknown':
-          this.errorLog(JSON.stringify(this.device))
-          payload.thermostatSetpoint = toFahrenheit(Number(this.Thermostat.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-          switch (this.device.units) {
-            case 'Fahrenheit':
-              payload.unit = 'Fahrenheit'
-              break
-            case 'Celsius':
-              payload.unit = 'Celsius'
-              break
-          }
-          this.successLog(
-            `${this.device.deviceClass} ${this.accessory.displayName} sent request to Resideo API thermostatSetpoint: ${payload.thermostatSetpoint}, unit: ${payload.unit}`,
+        } else {
+          payload.autoChangeoverActive = this.device.changeableValues?.autoChangeoverActive
+          this.debugLog(
+            `${this.device.deviceClass} ${this.accessory.displayName} Heating/cooling state not set to Auto for`
+            + ` Model: ${this.device.deviceModel}, Using device setting`
+            + ` autoChangeoverActive: ${this.device.changeableValues!.autoChangeoverActive}`,
           )
+        }
+        break
+      case 'Unknown':
+        this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} do not send autoChangeoverActive, Model: ${this.device.deviceModel}`)
+        break
+      default:
+        payload.autoChangeoverActive = this.device.changeableValues!.autoChangeoverActive
+        this.debugLog(
+          `${this.device.deviceClass} ${this.accessory.displayName} set autoChangeoverActive to ${this.device.changeableValues!.autoChangeoverActive} for Model: ${this.device.deviceModel}`,
+        )
+    }
 
-          break
-        default:
-          // Set the heat and cool set point value based on the selected mode
-          switch (this.Thermostat.TargetHeatingCoolingState) {
-            case this.hap.Characteristic.TargetHeatingCoolingState.HEAT:
-              payload.heatSetpoint = toFahrenheit(Number(this.Thermostat.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-              payload.coolSetpoint = toFahrenheit(Number(this.Thermostat.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-              this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (HEAT): ${this.Thermostat.TargetHeatingCoolingState}, TargetTemperature: ${toFahrenheit(Number(this.Thermostat.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} heatSetpoint, CoolingThresholdTemperature: ${toFahrenheit(Number(this.Thermostat.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} coolSetpoint`)
-              break
-            case this.hap.Characteristic.TargetHeatingCoolingState.COOL:
-              payload.coolSetpoint = toFahrenheit(Number(this.Thermostat.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-              payload.heatSetpoint = toFahrenheit(Number(this.Thermostat.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-              this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (COOL): ${this.Thermostat.TargetHeatingCoolingState}, TargetTemperature: ${toFahrenheit(Number(this.Thermostat.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} coolSetpoint, CoolingThresholdTemperature: ${toFahrenheit(Number(this.Thermostat.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} heatSetpoint`)
-              break
-            case this.hap.Characteristic.TargetHeatingCoolingState.AUTO:
-              payload.coolSetpoint = toFahrenheit(Number(this.Thermostat.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-              payload.heatSetpoint = toFahrenheit(Number(this.Thermostat.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-              this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (AUTO): ${this.Thermostat.TargetHeatingCoolingState}, CoolingThresholdTemperature: ${toFahrenheit(Number(this.Thermostat.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} coolSetpoint, HeatingThresholdTemperature: ${toFahrenheit(Number(this.Thermostat.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} heatSetpoint`)
-              break
-            default:
-              payload.coolSetpoint = toFahrenheit(Number(this.Thermostat.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-              payload.heatSetpoint = toFahrenheit(Number(this.Thermostat.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-              this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (OFF): ${this.Thermostat.TargetHeatingCoolingState}, CoolingThresholdTemperature: ${toFahrenheit(Number(this.Thermostat.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} coolSetpoint, HeatingThresholdTemperature: ${toFahrenheit(Number(this.Thermostat.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} heatSetpoint`)
-          }
-          this.successLog(`${this.device.deviceClass} ${this.accessory.displayName} set request (${JSON.stringify(payload)}) to Resideo API.`)
-      }
+    switch (this.device.deviceModel) {
+      case 'Unknown':
+        next.TargetTemperature = wanted.TargetTemperature ?? this.Thermostat.TargetTemperature
+        this.errorLog(JSON.stringify(this.device))
+        payload.thermostatSetpoint = toFahrenheit(Number(next.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
+        switch (this.device.units) {
+          case 'Fahrenheit':
+            payload.unit = 'Fahrenheit'
+            break
+          case 'Celsius':
+            payload.unit = 'Celsius'
+            break
+        }
+        this.successLog(
+          `${this.device.deviceClass} ${this.accessory.displayName} sent request to Resideo API thermostatSetpoint: ${payload.thermostatSetpoint}, unit: ${payload.unit}`,
+        )
 
-      // Attempt to make the API request
-      await this.platform.httpClient.post(`${DeviceURL}/thermostats/${this.device.deviceID}`, payload, {
-        params: {
-          locationId: this.location.locationID,
-        },
-      })
-      const action = 'pushChanges'
-      await this.statusCode(200, action)
-      this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} pushChanges: ${JSON.stringify(payload)}`)
-      await this.updateHomeKitCharacteristics()
-    } catch (e: any) {
-      const action = 'pushChanges'
-      this.retry(action, attempt, next => this.pushChanges(next), () => this.thermostatUpdateInProgress)
-      this.resideoAPIError(e, action)
-      this.apiError(e)
+        break
+      default:
+        // Set the heat and cool set point value based on the selected mode
+        switch (next.TargetHeatingCoolingState) {
+          case this.hap.Characteristic.TargetHeatingCoolingState.HEAT:
+            payload.heatSetpoint = toFahrenheit(Number(next.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
+            payload.coolSetpoint = toFahrenheit(Number(next.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
+            this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (HEAT): ${next.TargetHeatingCoolingState}, TargetTemperature: ${toFahrenheit(Number(next.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} heatSetpoint, CoolingThresholdTemperature: ${toFahrenheit(Number(next.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} coolSetpoint`)
+            break
+          case this.hap.Characteristic.TargetHeatingCoolingState.COOL:
+            payload.coolSetpoint = toFahrenheit(Number(next.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
+            payload.heatSetpoint = toFahrenheit(Number(next.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
+            this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (COOL): ${next.TargetHeatingCoolingState}, TargetTemperature: ${toFahrenheit(Number(next.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} coolSetpoint, CoolingThresholdTemperature: ${toFahrenheit(Number(next.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} heatSetpoint`)
+            break
+          case this.hap.Characteristic.TargetHeatingCoolingState.AUTO:
+            payload.coolSetpoint = toFahrenheit(Number(next.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
+            payload.heatSetpoint = toFahrenheit(Number(next.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
+            this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (AUTO): ${next.TargetHeatingCoolingState}, CoolingThresholdTemperature: ${toFahrenheit(Number(next.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} coolSetpoint, HeatingThresholdTemperature: ${toFahrenheit(Number(next.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} heatSetpoint`)
+            break
+          default:
+            payload.coolSetpoint = toFahrenheit(Number(next.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
+            payload.heatSetpoint = toFahrenheit(Number(next.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
+            this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (OFF): ${next.TargetHeatingCoolingState}, CoolingThresholdTemperature: ${toFahrenheit(Number(next.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} coolSetpoint, HeatingThresholdTemperature: ${toFahrenheit(Number(next.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} heatSetpoint`)
+        }
+        this.successLog(`${this.device.deviceClass} ${this.accessory.displayName} set request (${JSON.stringify(payload)}) to Resideo API.`)
+    }
+
+    // Attempt to make the API request
+    await this.platform.httpClient.post(`${DeviceURL}/thermostats/${this.device.deviceID}`, payload, {
+      params: {
+        locationId: this.location.locationID,
+      },
+    })
+    this.changesMade += 1
+    this.keepChanges(next, payload)
+    const action = 'pushChanges'
+    await this.statusCode(200, action)
+    this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} pushChanges: ${JSON.stringify(payload)}`)
+    await this.updateHomeKitCharacteristics()
+  }
+
+  /** What Resideo has now, until it is asked again */
+  private keepChanges(next: ThermostatValues, { mode, heatSetpoint, coolSetpoint }: payload): void {
+    Object.assign(this.Thermostat, next)
+    const changeableValues = this.device.changeableValues!
+    this.device = {
+      ...this.device,
+      changeableValues: {
+        ...changeableValues,
+        mode: mode ?? changeableValues.mode,
+        heatSetpoint: heatSetpoint ?? changeableValues.heatSetpoint,
+        coolSetpoint: coolSetpoint ?? changeableValues.coolSetpoint,
+      },
     }
   }
 
-  async ResideoMode() {
+  async ResideoMode(wanted?: CharacteristicValue) {
+    // The mode stays as Resideo gave it when only a temperature changes
+    if (wanted === undefined) {
+      return this.device.changeableValues!.mode
+    }
     let resideoMode: string
-    switch (this.Thermostat.TargetHeatingCoolingState) {
+    switch (wanted) {
       case this.hap.Characteristic.TargetHeatingCoolingState.HEAT:
         resideoMode = ResideoModes.Heat
         break
@@ -739,7 +749,7 @@ export class Thermostats extends deviceBase {
         break
       default:
         resideoMode = 'Unknown'
-        this.debugErrorLog(`${this.device.deviceClass} ${this.accessory.displayName} Unknown TargetHeatingCoolingState: ${this.Thermostat.TargetHeatingCoolingState}`)
+        this.debugErrorLog(`${this.device.deviceClass} ${this.accessory.displayName} Unknown TargetHeatingCoolingState: ${wanted}`)
     }
     return resideoMode
   }
@@ -909,39 +919,28 @@ export class Thermostats extends deviceBase {
   async setTargetHeatingCoolingState(value: CharacteristicValue): Promise<void> {
     this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} Set TargetHeatingCoolingState: ${value}`)
 
-    this.Thermostat.TargetHeatingCoolingState = value
-
-    // Set the TargetTemperature value based on the selected mode
-    if (this.Thermostat.TargetHeatingCoolingState === this.hap.Characteristic.TargetHeatingCoolingState.HEAT) {
-      this.Thermostat.TargetTemperature = toCelsiusWithOverride(this.device.changeableValues!.heatSetpoint, Number(this.Thermostat.TemperatureDisplayUnits), this.platform.config.options?.convertUnits)
-    } else {
-      this.Thermostat.TargetTemperature = toCelsiusWithOverride(this.device.changeableValues!.coolSetpoint, Number(this.Thermostat.TemperatureDisplayUnits), this.platform.config.options?.convertUnits)
-    }
-    this.Thermostat.Service.updateCharacteristic(this.hap.Characteristic.TargetTemperature, this.Thermostat.TargetTemperature)
     if (this.device.thermostat?.roompriority?.deviceType === 'Thermostat' && this.device.deviceModel === 'T9-T10') {
       this.doRoomUpdate.next()
     }
-    if (this.Thermostat.TargetHeatingCoolingState !== HomeKitModes[this.device.changeableValues!.mode]) {
-      this.doThermostatUpdate.next()
+    // A change which is on its way can be of another mode
+    if (value !== HomeKitModes[this.device.changeableValues!.mode] || this.thermostatChanges.busy) {
+      await this.request(this.thermostatChanges, { TargetHeatingCoolingState: value })
     }
   }
 
   async setHeatingThresholdTemperature(value: CharacteristicValue): Promise<void> {
     this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} Set HeatingThresholdTemperature: ${value}`)
-    this.Thermostat.HeatingThresholdTemperature = value
-    this.doThermostatUpdate.next()
+    await this.request(this.thermostatChanges, { HeatingThresholdTemperature: value })
   }
 
   async setCoolingThresholdTemperature(value: CharacteristicValue): Promise<void> {
     this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} Set CoolingThresholdTemperature: ${value}`)
-    this.Thermostat.CoolingThresholdTemperature = value
-    this.doThermostatUpdate.next()
+    await this.request(this.thermostatChanges, { CoolingThresholdTemperature: value })
   }
 
   async setTargetTemperature(value: CharacteristicValue): Promise<void> {
     this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} Set TargetTemperature: ${value}`)
-    this.Thermostat.TargetTemperature = value
-    this.doThermostatUpdate.next()
+    await this.request(this.thermostatChanges, { TargetTemperature: value })
   }
 
   async setTemperatureDisplayUnits(value: CharacteristicValue): Promise<void> {

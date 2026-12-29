@@ -33,6 +33,11 @@ export class CommandQueue<Wanted extends object> {
     return this.waiters.length > 0 || this.inFlight > 0
   }
 
+  /** Whether a newer change waits for the one which is on its way */
+  get hasNewer(): boolean {
+    return this.waiters.length > 0 || this.inFlight > 1
+  }
+
   /** Ask for a change. Resolves once Resideo has it, rejects when it does not. */
   request(change: Partial<Wanted>): Promise<void> {
     Object.assign(this.wanted, change)
