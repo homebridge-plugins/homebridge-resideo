@@ -193,10 +193,11 @@ describe('a change of a thermostat which fails again and again', () => {
   it('does not stop Homebridge for the fan', async () => {
     const { device, post } = await duringOutage('thermostat')
 
-    await device.setTargetFanState(1)
+    const answer = expect(device.setTargetFanState(1)).rejects.toThrow()
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
 
     expect(post).toHaveBeenCalledTimes(4)
+    await answer
     await expectHomebridgeRuns()
   })
 

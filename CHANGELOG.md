@@ -7,6 +7,7 @@
 - chore(github): let Dependabot check for updates once a month, with small updates together
 - fix: say so in homekit when a thermostat could not be changed, and keep showing its real state
 - fix: always send off to a thermostat in homekit, also when it was off at the last status
+- fix: say so in homekit when the fan of a thermostat could not be changed
 
 ## v3.3.2 (2026-12-29)
 

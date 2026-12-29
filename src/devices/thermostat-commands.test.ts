@@ -61,8 +61,10 @@ async function start(name: string, own: object = {}) {
     ...structuredClone(heating),
     ...structuredClone(own),
   } as any
-  const get = vi.fn(async () => ({
-    data: structuredClone(status),
+  const get = vi.fn(async (url: string) => ({
+    data: structuredClone(url.endsWith('/fan')
+      ? status.settings.fan
+      : status),
   }))
   const post = vi.fn<(url: string, payload: any) => Promise<any>>(async () => ({ data: {} }))
   const log = {
@@ -90,11 +92,15 @@ async function start(name: string, own: object = {}) {
   await vi.advanceTimersByTimeAsync(0)
 
   const { Characteristic, Service } = api.hap
-  const characteristic = (which: 'mode' | 'target' | 'heat' | 'cool') => accessory.getService(Service.Thermostat)!.getCharacteristic({
+  const characteristic = (which: 'mode' | 'target' | 'heat' | 'cool' | 'fan' | 'fanAuto') => accessory.getService(which.startsWith('fan')
+    ? Service.Fanv2
+    : Service.Thermostat)!.getCharacteristic({
     mode: Characteristic.TargetHeatingCoolingState,
     target: Characteristic.TargetTemperature,
     heat: Characteristic.HeatingThresholdTemperature,
     cool: Characteristic.CoolingThresholdTemperature,
+    fan: Characteristic.Active,
+    fanAuto: Characteristic.TargetFanState,
   }[which])
   return {
     status,
@@ -316,5 +322,44 @@ describe.each(Object.keys(builders))('a %s in HomeKit', (name) => {
 
     expect(await answer).toBe(NO_RESPONSE)
     expect(post).not.toHaveBeenCalled()
+  })
+})
+
+describe('the fan of a thermostat in HomeKit', () => {
+  const MANUAL = 0
+  const ON = 1
+  const withFan = (mode: string) => ({
+    settings: {
+      fan: {
+        changeableValues: { mode },
+      },
+    },
+  })
+
+  it('turns off', async () => {
+    const { read, sent, write } = await start('thermostat', withFan('On'))
+
+    const answer = write('fan', OFF)
+    await seconds(1)
+
+    expect(await answer).toBe('done')
+    expect(sent()).toEqual([
+      { mode: 'Circulate' },
+    ])
+    expect(await read('fan')).toBe(OFF)
+  })
+
+  it.each([
+    ['fan', OFF, ON],
+    ['fanAuto', 1, MANUAL],
+  ] as const)('says so when a change of %s failed, and shows the old state', async (which, value, old) => {
+    const { post, read, write } = await start('thermostat', withFan('On'))
+    post.mockRejectedValue(new Error('connect ECONNREFUSED'))
+
+    const answer = write(which, value)
+    await seconds(1)
+
+    expect(await answer).toBe(NO_RESPONSE)
+    expect(await read(which)).toBe(old)
   })
 })

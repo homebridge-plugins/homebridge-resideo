@@ -18,6 +18,12 @@ import { HomeKitModes, ResideoModes, toCelsiusWithOverride, toFahrenheit } from 
 import { deviceBase } from './device.js'
 import { withChange } from './thermostat-change.js'
 
+/** What a controller can change on the fan */
+interface FanValues {
+  Active: CharacteristicValue
+  TargetFanState: CharacteristicValue
+}
+
 /**
  * Platform Accessory
  * An instance of this class is created for each accessory your platform registers
@@ -65,8 +71,7 @@ export class Thermostats extends deviceBase {
 
   // Fan Updates
   fanStatus!: fanStatus
-  fanUpdateInProgress!: boolean
-  doFanUpdate!: Subject<void>
+  private readonly fanChanges: CommandQueue<FanValues>
 
   // Room Updates - T9 Only
   roomPriorityStatus!: roomPriorityStatus
@@ -95,9 +100,22 @@ export class Thermostats extends deviceBase {
           await this.refreshStatus()
         }))
     })
-    // this is subject we use to track when we need to POST Fan changes to the Resideo API
-    this.doFanUpdate = new Subject()
-    this.fanUpdateInProgress = false
+    // The fan changes which still have to go to the Resideo API
+    this.fanChanges = this.commandQueue<FanValues>('pushFanChanges', async (wanted) => {
+      try {
+        await this.pushFanChanges(wanted)
+      } catch (e) {
+        this.platform.refreshAccessToken()
+        throw e
+      }
+    }, () => {
+      this.track(interval(this.deviceDelayBetweenRetries)
+        .pipe(skipWhile(() => this.thermostatUpdateInProgress))
+        .pipe(take(this.deviceMaxRetries))
+        .subscribe(async () => {
+          await this.refreshStatus()
+        }))
+    })
 
     // Initialize Thermostat Service
     accessory.context.Thermostat = accessory.context.Thermostat ?? {}
@@ -366,26 +384,6 @@ export class Thermostats extends deviceBase {
             }))
         })
     }
-    if (device.settings?.fan && !device.thermostat?.hide_fan) {
-      this.doFanUpdate
-        .pipe(
-          tap(() => {
-            this.fanUpdateInProgress = true
-          }),
-          debounceTime(this.devicePushRate * 1000),
-        )
-        .subscribe(async () => {
-          await this.pushOrRetry('pushFanChanges')
-          this.fanUpdateInProgress = false
-          // Refresh the status from the API
-          this.track(interval(this.deviceDelayBetweenRetries)
-            .pipe(skipWhile(() => this.thermostatUpdateInProgress))
-            .pipe(take(this.deviceMaxRetries))
-            .subscribe(async () => {
-              await this.refreshStatus()
-            }))
-        })
-    }
   }
 
   /** Whether a change of the mode or a temperature is not at Resideo yet */
@@ -397,7 +395,7 @@ export class Thermostats extends deviceBase {
    * Send a change to Resideo. A failure must not get out of here: nothing waits
    * for a retry, so that would stop Homebridge.
    */
-  private async pushOrRetry(action: 'pushFanChanges' | 'pushRoomChanges', attempt = 0): Promise<void> {
+  private async pushOrRetry(action: 'pushRoomChanges', attempt = 0): Promise<void> {
     try {
       await this[action]()
     } catch (e: any) {
@@ -483,16 +481,7 @@ export class Thermostats extends deviceBase {
       if (this.Fan) {
         if (this.fanStatus) {
           this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} fanStatus: ${JSON.stringify(this.fanStatus)}`)
-          if (this.fanStatus.changeableValues.mode === 'Auto') {
-            this.Fan.TargetFanState = this.hap.Characteristic.TargetFanState.AUTO
-            this.Fan.Active = this.hap.Characteristic.Active.INACTIVE
-          } else if (this.fanStatus.changeableValues.mode === 'On') {
-            this.Fan.TargetFanState = this.hap.Characteristic.TargetFanState.MANUAL
-            this.Fan.Active = this.hap.Characteristic.Active.ACTIVE
-          } else if (this.fanStatus.changeableValues.mode === 'Circulate') {
-            this.Fan.TargetFanState = this.hap.Characteristic.TargetFanState.MANUAL
-            this.Fan.Active = this.hap.Characteristic.Active.INACTIVE
-          }
+          this.parseFanMode(this.fanStatus.changeableValues.mode)
         }
       }
     }
@@ -500,6 +489,22 @@ export class Thermostats extends deviceBase {
     // Set the Room Priority Status - T9 Only
     if (this.device.thermostat?.roompriority?.deviceType === 'Thermostat' && this.device.deviceModel === 'T9-T10') {
       this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} roomPriorityStatus: ${JSON.stringify(this.roomPriorityStatus)}`)
+    }
+  }
+
+  private parseFanMode(mode: string): void {
+    if (!this.Fan) {
+      return
+    }
+    if (mode === 'Auto') {
+      this.Fan.TargetFanState = this.hap.Characteristic.TargetFanState.AUTO
+      this.Fan.Active = this.hap.Characteristic.Active.INACTIVE
+    } else if (mode === 'On') {
+      this.Fan.TargetFanState = this.hap.Characteristic.TargetFanState.MANUAL
+      this.Fan.Active = this.hap.Characteristic.Active.ACTIVE
+    } else if (mode === 'Circulate') {
+      this.Fan.TargetFanState = this.hap.Characteristic.TargetFanState.MANUAL
+      this.Fan.Active = this.hap.Characteristic.Active.INACTIVE
     }
   }
 
@@ -976,14 +981,16 @@ export class Thermostats extends deviceBase {
   }
 
   /**
-   * Pushes the requested changes for Fan to the Resideo API
+   * Pushes the requested changes for Fan to the Resideo API, and shows them once it has them
    */
-  async pushFanChanges(): Promise<void> {
+  private async pushFanChanges(wanted: Partial<FanValues>): Promise<void> {
     let payload = {
       mode: 'Auto', // default to Auto
     }
     if (this.device.settings?.fan && !this.device.thermostat?.hide_fan) {
-      this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} TargetFanState: ${this.Fan?.TargetFanState}, Active: ${this.Fan?.Active}`)
+      const Active = wanted.Active ?? this.Fan?.Active
+      const TargetFanState = wanted.TargetFanState ?? this.Fan?.TargetFanState
+      this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} TargetFanState: ${TargetFanState}, Active: ${Active}`)
 
       const fanModeMapping = this.device.thermostat?.fan_mode_mapping
       const autoMode = fanModeMapping?.auto_mode ?? 'Auto'
@@ -991,29 +998,29 @@ export class Thermostats extends deviceBase {
       const offMode = fanModeMapping?.off_mode ?? 'Circulate'
 
       if (
-        this.Fan?.TargetFanState === this.hap.Characteristic.TargetFanState.AUTO
-        && this.Fan?.Active === this.hap.Characteristic.Active.INACTIVE
+        TargetFanState === this.hap.Characteristic.TargetFanState.AUTO
+        && Active === this.hap.Characteristic.Active.INACTIVE
       ) {
         payload = {
           mode: autoMode,
         }
       } else if (
-        this.Fan?.TargetFanState === this.hap.Characteristic.TargetFanState.AUTO
-        && this.Fan?.Active === this.hap.Characteristic.Active.ACTIVE
+        TargetFanState === this.hap.Characteristic.TargetFanState.AUTO
+        && Active === this.hap.Characteristic.Active.ACTIVE
       ) {
         payload = {
           mode: onMode,
         }
       } else if (
-        this.Fan?.TargetFanState === this.hap.Characteristic.TargetFanState.MANUAL
-        && this.Fan?.Active === this.hap.Characteristic.Active.ACTIVE
+        TargetFanState === this.hap.Characteristic.TargetFanState.MANUAL
+        && Active === this.hap.Characteristic.Active.ACTIVE
       ) {
         payload = {
           mode: onMode,
         }
       } else if (
-        this.Fan?.TargetFanState === this.hap.Characteristic.TargetFanState.MANUAL
-        && this.Fan?.Active === this.hap.Characteristic.Active.INACTIVE
+        TargetFanState === this.hap.Characteristic.TargetFanState.MANUAL
+        && Active === this.hap.Characteristic.Active.INACTIVE
       ) {
         payload = {
           mode: offMode,
@@ -1027,6 +1034,13 @@ export class Thermostats extends deviceBase {
           locationId: this.location.locationID,
         },
       })
+      this.changesMade += 1
+      this.fanStatus = {
+        ...this.fanStatus,
+        changeableValues: { ...this.fanStatus?.changeableValues, mode: payload.mode },
+      }
+      this.parseFanMode(payload.mode)
+      await this.updateHomeKitCharacteristics()
       const action = 'pushFanChanges'
       await this.statusCode(200, action)
 
@@ -1039,13 +1053,11 @@ export class Thermostats extends deviceBase {
    */
   async setActive(value: CharacteristicValue): Promise<void> {
     this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} Set Active: ${value}`)
-    this.Fan!.Active = value
-    this.doFanUpdate.next()
+    await this.request(this.fanChanges, { Active: value })
   }
 
   async setTargetFanState(value: CharacteristicValue): Promise<void> {
     this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} Set TargetFanState: ${value}`)
-    this.Fan!.TargetFanState = value
-    this.doFanUpdate.next()
+    await this.request(this.fanChanges, { TargetFanState: value })
   }
 }

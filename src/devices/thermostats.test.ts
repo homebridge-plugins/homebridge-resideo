@@ -79,8 +79,8 @@ describe('a thermostat refreshing its status (#949)', () => {
     const { tstat, post } = thermostat()
 
     await tstat.refreshStatus()
-    tstat.Fan = { TargetFanState: TargetFanState.MANUAL, Active: Active.INACTIVE }
-    await tstat.pushFanChanges()
+    tstat.Fan = { TargetFanState: TargetFanState.MANUAL, Active: Active.ACTIVE }
+    await tstat.pushFanChanges({ Active: Active.INACTIVE })
 
     expect(post).toHaveBeenCalledWith(expect.stringContaining('/thermostats/tstat-1/fan'), { mode: 'Auto' }, expect.anything())
   })
