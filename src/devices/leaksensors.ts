@@ -32,7 +32,8 @@ export class LeakSensor extends deviceBase {
     Name: CharacteristicValue
     Service: Service
     StatusActive: CharacteristicValue
-    LeakDetected: CharacteristicValue
+    /** Undefined when Resideo does not say it */
+    LeakDetected?: CharacteristicValue
   }
 
   private HumiditySensor?: {
@@ -103,7 +104,6 @@ export class LeakSensor extends deviceBase {
         Name: accessory.context.LeakSensor.Name ?? `${accessory.displayName} Leak Sensor`,
         Service: accessory.getService(this.hap.Service.LeakSensor) ?? accessory.addService(this.hap.Service.LeakSensor) as Service,
         StatusActive: accessory.context.StatusActive ?? false,
-        LeakDetected: accessory.context.LeakDetected ?? this.hap.Characteristic.LeakDetected.LEAK_NOT_DETECTED,
       }
       accessory.context.LeakSensor = this.LeakSensor as object
 
@@ -198,11 +198,10 @@ export class LeakSensor extends deviceBase {
       this.debugLog(`${device.deviceClass} ${accessory.displayName} Humidity Sensor Service Not Added`)
     }
 
+    this.showListedStatus(() => this.parseStatus())
+
     // Intial Refresh
     this.refreshStatus()
-
-    // Retrieve initial values and updateHomekit
-    this.updateHomeKitCharacteristics()
 
     // Start an update interval
     this.track(interval(this.deviceRefreshRate * 1000)
@@ -217,8 +216,10 @@ export class LeakSensor extends deviceBase {
    */
   async parseStatus(): Promise<void> {
     // Battery Service
-    this.Battery.BatteryLevel = Number(this.device.batteryRemaining)
-    this.Battery.Service.getCharacteristic(this.hap.Characteristic.BatteryLevel).updateValue(this.Battery.BatteryLevel)
+    if (this.device.batteryRemaining !== undefined) {
+      this.Battery.BatteryLevel = Number(this.device.batteryRemaining)
+      this.Battery.Service.getCharacteristic(this.hap.Characteristic.BatteryLevel).updateValue(this.Battery.BatteryLevel)
+    }
     if (this.device.batteryRemaining < 15) {
       this.Battery.StatusLowBattery = this.hap.Characteristic.StatusLowBattery.BATTERY_LEVEL_LOW
     } else {
@@ -230,13 +231,15 @@ export class LeakSensor extends deviceBase {
     if (!this.device.leaksensor?.hide_leak) {
       if (this.LeakSensor) {
         // Active
-        this.LeakSensor.StatusActive = this.device.hasDeviceCheckedIn
+        this.LeakSensor.StatusActive = this.device.hasDeviceCheckedIn ?? false
 
         // LeakDetected: some detectors, like the L1, keep waterPresent false and report the leak as an open alarm (#946)
         if (this.device.waterPresent === true || hasOpenLeakAlarm(this.device)) {
           this.LeakSensor.LeakDetected = this.hap.Characteristic.LeakDetected.LEAK_DETECTED
-        } else {
+        } else if (typeof this.device.waterPresent === 'boolean' || Array.isArray(this.device.currentAlarms)) {
           this.LeakSensor.LeakDetected = this.hap.Characteristic.LeakDetected.LEAK_NOT_DETECTED
+        } else {
+          this.LeakSensor.LeakDetected = undefined
         }
         this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} StatusActive: ${this.LeakSensor.StatusActive}, LeakDetected: ${this.LeakSensor.LeakDetected}`)
       }

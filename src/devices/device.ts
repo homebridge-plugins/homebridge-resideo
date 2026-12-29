@@ -164,6 +164,23 @@ export abstract class deviceBase {
     return value
   }
 
+  /**
+   * Show the state from the list this device was found in, until Resideo answers
+   * for the device itself. That takes up to 30 seconds, in which a made-up value
+   * could say that there is no leak.
+   */
+  protected async showListedStatus(parse: () => Promise<void>): Promise<void> {
+    try {
+      await parse()
+      await this.updateHomeKitCharacteristics()
+    } catch (e: any) {
+      this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} has no complete status in the device list: ${e.message}`)
+    }
+  }
+
+  /** Give the values to HomeKit */
+  abstract updateHomeKitCharacteristics(): Promise<void>
+
   /** Show an error for every value which has no onGet handler */
   protected abstract apiError(e: any): Promise<void>
 

@@ -11,6 +11,7 @@
 - fix: refuse a mode change for a thermostat model which does not take one, instead of showing it
 - fix: show a thermostat in emergency heat or an unknown mode as heating, and not as off
 - fix: give a new thermostat in celsius the right temperature limits in homekit from the start
+- fix: show a water leak in homekit right after a restart, and never no leak when it is not known
 
 ## v3.3.2 (2026-12-29)
 
