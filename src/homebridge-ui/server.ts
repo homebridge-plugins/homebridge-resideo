@@ -14,6 +14,17 @@ interface CustomRequestResponse {
   data?: any
 }
 
+/** What the settings page gives before it opens the login window */
+interface Login {
+  /** The same as in the address of that window, to know which login it is for */
+  attempt: string
+  key: string
+  secret: string
+}
+
+/** How long the login window waits for the key and secret, as they come another way */
+const LOGIN_WAIT_MS = 10000
+
 /**
  * Escape text that is about to be written into the setup page.
  *
@@ -45,8 +56,16 @@ export class PluginUiServer extends HomebridgePluginUiServer {
    */
   private readonly loginToken = randomUUID()
 
+  private login?: Login
+
   constructor() {
     super()
+    // Not in the address of the login window: that goes over the network without
+    // encryption, and stays in the history of the browser
+    this.onRequest('Set Resideo Login', (login: Login): CustomRequestResponse => {
+      this.login = login
+      return { status: 'ok' }
+    })
     this.onRequest('Start Resideo Login Server', (): CustomRequestResponse | Promise<CustomRequestResponse> => {
       const runningServer = http.createServer(async (req, res) => {
         try {
@@ -67,8 +86,14 @@ export class PluginUiServer extends HomebridgePluginUiServer {
           }
           switch (action) {
             case 'start': {
-              this.key = query.get('key') as string
-              this.secret = query.get('secret') as string
+              const login = await this.loginFor(query.get('attempt'))
+              if (!login) {
+                res.writeHead(400, { 'Content-Type': 'text/html' })
+                res.end('The plugin settings did not send the consumer key and secret.<br><br>Close this window, reload the plugin settings and start again')
+                break
+              }
+              this.key = login.key
+              this.secret = login.secret
               this.hostname = query.get('host') as string
               const redirectUrl = `http://${this.hostname}:8585/auth`
               const authUrl = `${AuthorizeURL}response_type=code&appSelect=1&redirect_uri=${encodeURI(redirectUrl)}&client_id=${encodeURIComponent(this.key)}`
@@ -143,7 +168,7 @@ export class PluginUiServer extends HomebridgePluginUiServer {
             }
           }
         } catch (err) {
-          // Only the message: the error itself can hold the address, with the secret in it
+          // Only the message: the error itself can hold the address, with the code for the login in it
           console.log(err instanceof Error
             ? err.message
             : String(err))
@@ -201,6 +226,23 @@ export class PluginUiServer extends HomebridgePluginUiServer {
       }
     })
     this.ready()
+  }
+
+  /** The key and secret for this login window, which can open before they are here */
+  private async loginFor(attempt: string | null): Promise<Login | undefined> {
+    if (!attempt) {
+      return undefined
+    }
+    const end = Date.now() + LOGIN_WAIT_MS
+    while (this.login?.attempt !== attempt) {
+      if (Date.now() > end) {
+        return undefined
+      }
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    return this.login.key && this.login.secret
+      ? this.login
+      : undefined
   }
 }
 

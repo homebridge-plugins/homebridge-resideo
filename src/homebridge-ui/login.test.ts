@@ -1,6 +1,7 @@
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
+import { Buffer } from 'node:buffer'
 import { readFileSync } from 'node:fs'
 import http from 'node:http'
 import { join } from 'node:path'
@@ -9,14 +10,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { AuthorizeURL, TokenURL } from '../settings.js'
 
-const requests: Record<string, () => Promise<any>> = {}
+const requests: Record<string, (body?: unknown) => Promise<any>> = {}
 const pushEvent = vi.fn()
 
 vi.mock('@homebridge/plugin-ui-utils', () => ({
   HomebridgePluginUiServer: class {
     pushEvent = pushEvent
     ready() {}
-    onRequest(path: string, handler: () => Promise<any>) {
+    onRequest(path: string, handler: (body?: unknown) => Promise<any>) {
       requests[path] = handler
     }
   },
@@ -32,7 +33,15 @@ let token: string
 /** Open an address like a browser, but without following it to Resideo */
 const open = (path: string, headers = {}) => realFetch(`${base}${path}`, { redirect: 'manual', headers })
 
-const start = (host: string, withToken = token) => open(`/start?key=key&secret=secret&host=${encodeURIComponent(host)}&token=${withToken}`)
+const openLogin = (host: string, withToken = token, attempt = '1') => open(`/start?attempt=${attempt}&host=${encodeURIComponent(host)}&token=${withToken}`)
+
+const sendKeys = (attempt = '1', key = 'key', secret = 'secret') => requests['Set Resideo Login']({ attempt, key, secret })
+
+/** What the settings page does when somebody links the account */
+async function start(host: string, withToken = token) {
+  await sendKeys()
+  return await openLogin(host, withToken)
+}
 
 beforeAll(async () => {
   // The same server, on a port which is free
@@ -114,6 +123,27 @@ describe('the login server', () => {
     expect(answer.status).toBe(403)
     expect(fetch).not.toHaveBeenCalled()
     expect(pushEvent).not.toHaveBeenCalled()
+  })
+
+  it('waits for the key and secret when the window opens first', async () => {
+    await sendKeys('1', 'old', 'old')
+    const started = openLogin('homebridge.local', token, '2')
+    await new Promise(resolve => setTimeout(resolve, 200))
+    await sendKeys('2', 'k+y', 's&cret')
+
+    const answer = await started
+    expect(new URL(answer.headers.get('location')!).searchParams.get('client_id')).toBe('k+y')
+    await open('/auth?code=code', { cookie: answer.headers.get('set-cookie')!.split(';')[0] })
+    expect(vi.mocked(fetch).mock.calls[0][1]!.headers).toMatchObject({
+      Authorization: `Basic ${Buffer.from('k+y:s&cret').toString('base64')}`,
+    })
+  })
+
+  it('says what to do when there is no key', async () => {
+    const answer = await openLogin('homebridge.local', token, '')
+
+    expect(answer.status).toBe(400)
+    expect(await answer.text()).toContain('start again')
   })
 
   it('gets the token from the settings page', () => {

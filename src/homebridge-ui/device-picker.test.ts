@@ -1,6 +1,6 @@
 /**
  * Runs the settings page's own script against a small stand-in for the browser,
- * so the Devices tab buttons are tested as a user presses them.
+ * so its buttons are tested as a user presses them.
  */
 import { readFileSync } from 'node:fs'
 import { createContext, runInContext } from 'node:vm'
@@ -41,13 +41,15 @@ async function openDevicesTab(accessories: any[]) {
   let config: any[] = [
     { name: 'Resideo' },
   ]
+  const request = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ token: 'login-token' }))
+  const open = vi.fn()
   const homebridge = {
     getPluginConfig: async () => structuredClone(config),
     updatePluginConfig: async (blocks: any[]) => {
       config = structuredClone(blocks)
     },
     getCachedAccessories: async () => accessories,
-    request: async () => ({}),
+    request,
     addEventListener: () => {},
     showSpinner: () => {},
     hideSpinner: () => {},
@@ -69,6 +71,13 @@ async function openDevicesTab(accessories: any[]) {
     },
     window: {
       location: { hostname: 'localhost' },
+      top: {
+        outerWidth: 1000,
+        outerHeight: 1000,
+        screenX: 0,
+        screenY: 0,
+      },
+      open,
     },
     setTimeout: () => 0,
     clearTimeout: () => {},
@@ -76,11 +85,14 @@ async function openDevicesTab(accessories: any[]) {
   await new Promise(resolve => setImmediate(resolve))
   await elements.menuDevices.click()
   await new Promise(resolve => setImmediate(resolve))
-  elements.deviceSelect.value = accessories[0].UUID
+  elements.deviceSelect.value = accessories[0]?.UUID
   return {
     click: (id: string) => elements[id].click(),
     devices: () => config[0].options?.devices,
     toast: homebridge.toast,
+    elements,
+    request,
+    open,
   }
 }
 
@@ -127,5 +139,21 @@ describe('devices tab', () => {
     await page.click('deviceConfigBtn')
 
     expect(page.devices()).toBeUndefined()
+  })
+})
+
+describe('account tab', () => {
+  // The address goes over the network without encryption, and stays in the browser history
+  it('sends the key and secret through Homebridge, and not in the address of the login', async () => {
+    const page = await openDevicesTab([])
+    page.elements.inputConsumerKey.value = 'my-key'
+    page.elements.inputConsumerSecret.value = 'my-secret'
+
+    await page.click('linkButton')
+
+    const address = String(page.open.mock.calls[0][0])
+    const attempt = new URL(address).searchParams.get('attempt')
+    expect(address).toBe(`http://localhost:8585/start?attempt=${attempt}&host=localhost&token=login-token`)
+    expect(page.request).toHaveBeenCalledWith('Set Resideo Login', { attempt, key: 'my-key', secret: 'my-secret' })
   })
 })

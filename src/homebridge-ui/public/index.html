@@ -564,9 +564,17 @@
             const h = 700;
             const y = window.top.outerHeight / 2 + window.top.screenY - (h / 2);
             const x = window.top.outerWidth / 2 + window.top.screenX - (w / 2);
+            // The key and secret go to the plugin through Homebridge, and not in the
+            // address: that is not encrypted, and stays in the browser history. The
+            // window opens without waiting for it, or the browser would block it.
+            const attempt = String(Date.now())
+            homebridge.request('Set Resideo Login', {
+               attempt,
+               key: document.getElementById('inputConsumerKey').value,
+               secret: document.getElementById('inputConsumerSecret').value,
+            }).catch(err => homebridge.toast.error(err.message, 'Error'))
             const urlToOpen = 'http://' + hostname + ':8585/start?' +
-               'key=' + document.getElementById('inputConsumerKey').value +
-               '&secret=' + document.getElementById('inputConsumerSecret').value +
+               'attempt=' + attempt +
                '&host=' + encodeURI(hostname) +
                '&token=' + loginToken;
             this.popup = window.open(
