@@ -600,6 +600,24 @@ describe('thermostat', () => {
     await until(() => expect(state().occupiedHeatingSetpoint).toBe(2000))
   })
 
+  // The request for this model has no mode in it, so it would go on heating
+  it('does not show off for a model of which the mode cannot be changed', async () => {
+    const { platform, sent, log } = await start({
+      devices: [
+        { ...thermostat, deviceModel: 'Unknown' },
+      ],
+    })
+    await started(platform, id)
+
+    await write(id, 'thermostat', {
+      thermostat: { systemMode: 0 },
+    })
+
+    await until(() => expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('cannot be changed')))
+    await until(() => expect(state().systemMode).toBe(4))
+    expect(sent()).toEqual([])
+  })
+
   it('does not send Resideo\'s own changes back to it', async () => {
     const device = structuredClone(thermostat)
     const { platform, sent } = await start({

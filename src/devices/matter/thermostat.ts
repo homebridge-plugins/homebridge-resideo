@@ -255,6 +255,11 @@ export class MatterThermostat extends MatterDevice {
       this.logWarn(`this thermostat has no ${mode ?? `mode ${systemMode}`} mode`)
       throw new Error(`Unsupported mode: ${mode ?? systemMode}`)
     }
+    // The request for this model has no mode in it, see thermostatPayload
+    if (this.device.deviceModel === 'Unknown' && mode !== this.device.changeableValues?.mode) {
+      this.logWarn('the mode of this thermostat model cannot be changed with this plugin')
+      throw new Error('The mode of this thermostat model cannot be changed')
+    }
     return mode
   }
 

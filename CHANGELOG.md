@@ -8,6 +8,7 @@
 - fix: say so in homekit when a thermostat could not be changed, and keep showing its real state
 - fix: always send off to a thermostat in homekit, also when it was off at the last status
 - fix: say so in homekit when the fan of a thermostat could not be changed
+- fix: refuse a mode change for a thermostat model which does not take one, instead of showing it
 
 ## v3.3.2 (2026-12-29)
 

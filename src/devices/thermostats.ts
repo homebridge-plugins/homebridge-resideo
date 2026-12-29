@@ -13,6 +13,7 @@ import type { ThermostatValues } from './thermostat-change.js'
 import { interval, Subject } from 'rxjs'
 import { debounceTime, skipWhile, take, tap } from 'rxjs/operators'
 
+import { noResponse } from '../no-response.js'
 import { DeviceURL } from '../settings.js'
 import { HomeKitModes, ResideoModes, toCelsiusWithOverride, toFahrenheit } from '../utils.js'
 import { deviceBase } from './device.js'
@@ -921,6 +922,17 @@ export class Thermostats extends deviceBase {
     }
   }
 
+  /** Whether only the target temperature of this model goes to Resideo, see pushChanges */
+  private get takesOnlyTarget(): boolean {
+    return this.device.deviceModel === 'Unknown'
+  }
+
+  /** Nothing is sent, so HomeKit must not hear that it is done: a thermostat would say off and go on heating */
+  private refuse(what: string): never {
+    this.warnLog(`The ${what} of this thermostat model cannot be changed with this plugin, only the target temperature.`)
+    throw noResponse(this.hap)
+  }
+
   /**
    * Whether this mode has to go to Resideo. Not when the thermostat has it, as
    * that would end its schedule. "Off" always goes: somebody can have turned the
@@ -939,6 +951,12 @@ export class Thermostats extends deviceBase {
     if (this.device.thermostat?.roompriority?.deviceType === 'Thermostat' && this.device.deviceModel === 'T9-T10') {
       this.doRoomUpdate.next()
     }
+    if (this.takesOnlyTarget) {
+      if (value !== this.Thermostat.TargetHeatingCoolingState) {
+        this.refuse('mode')
+      }
+      return
+    }
     if (this.needsSending(value)) {
       await this.request(this.thermostatChanges, { TargetHeatingCoolingState: value })
     }
@@ -946,11 +964,17 @@ export class Thermostats extends deviceBase {
 
   async setHeatingThresholdTemperature(value: CharacteristicValue): Promise<void> {
     this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} Set HeatingThresholdTemperature: ${value}`)
+    if (this.takesOnlyTarget) {
+      this.refuse('temperature range')
+    }
     await this.request(this.thermostatChanges, { HeatingThresholdTemperature: value })
   }
 
   async setCoolingThresholdTemperature(value: CharacteristicValue): Promise<void> {
     this.debugLog(`${this.device.deviceClass} ${this.accessory.displayName} Set CoolingThresholdTemperature: ${value}`)
+    if (this.takesOnlyTarget) {
+      this.refuse('temperature range')
+    }
     await this.request(this.thermostatChanges, { CoolingThresholdTemperature: value })
   }
 

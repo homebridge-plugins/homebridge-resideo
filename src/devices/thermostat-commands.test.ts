@@ -325,6 +325,49 @@ describe.each(Object.keys(builders))('a %s in HomeKit', (name) => {
   })
 })
 
+describe('a thermostat of a model which only takes a target temperature', () => {
+  const model = { deviceModel: 'Unknown' }
+
+  it('refuses to turn off, and does not show off', async () => {
+    const { post, read, write } = await start('thermostat', model)
+
+    const answer = write('mode', OFF)
+    await seconds(1)
+
+    expect(await answer).toBe(NO_RESPONSE)
+    expect(await read('mode')).toBe(HEAT)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it.each(['heat', 'cool'] as const)('refuses another %s temperature', async (which) => {
+    const { post, read, write } = await start('thermostat', model)
+    const old = await read(which)
+
+    const answer = write(which, 24)
+    await seconds(1)
+
+    expect(await answer).toBe(NO_RESPONSE)
+    expect(await read(which)).toBe(old)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('takes the target temperature, also with the mode it already has', async () => {
+    const { read, sent, write } = await start('thermostat', model)
+
+    const answers = [
+      write('mode', HEAT),
+      write('target', 22),
+    ]
+    await seconds(1)
+
+    expect(await Promise.all(answers)).toEqual(['done', 'done'])
+    expect(sent()).toEqual([
+      expect.objectContaining({ thermostatSetpoint: 22, unit: 'Celsius' }),
+    ])
+    expect(await read('target')).toBe(22)
+  })
+})
+
 describe('the fan of a thermostat in HomeKit', () => {
   const MANUAL = 0
   const ON = 1
