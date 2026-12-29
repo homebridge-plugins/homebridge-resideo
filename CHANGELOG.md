@@ -10,6 +10,7 @@
 - fix: say so in homekit when the fan of a thermostat could not be changed
 - fix: refuse a mode change for a thermostat model which does not take one, instead of showing it
 - fix: show a thermostat in emergency heat or an unknown mode as heating, and not as off
+- fix: give a new thermostat in celsius the right temperature limits in homekit from the start
 
 ## v3.3.2 (2026-12-29)
 

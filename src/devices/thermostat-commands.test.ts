@@ -87,7 +87,6 @@ async function start(name: string, own: object = {}) {
   const accessory = new api.platformAccessory(name, api.hap.uuid.generate(name))
   accessory.context.model = 'Test'
   accessory.context.deviceID = 'LCC-1'
-  accessory.context.TemperatureDisplayUnits = 0
   device = builders[name](platform, accessory, structuredClone(status))
   await vi.advanceTimersByTimeAsync(0)
 
@@ -107,6 +106,10 @@ async function start(name: string, own: object = {}) {
     get,
     post,
     log,
+    limits: () => {
+      const { minValue, maxValue } = characteristic('target').props
+      return [minValue, maxValue]
+    },
     sent: () => post.mock.calls.map(([, payload]) => payload),
     read: async (which: Parameters<typeof characteristic>[0]) => await characteristic(which).handleGetRequest(),
     /** What HomeKit gets back for a command: nothing, or an error code */
@@ -127,6 +130,15 @@ afterEach(() => {
 })
 
 describe.each(Object.keys(builders))('a %s in HomeKit', (name) => {
+  it.each([
+    ['Celsius', 5, 35, 5, 35],
+    ['Fahrenheit', 50, 90, 10, 32],
+  ])('has the right limits for %s when it is new', async (units, minHeatSetpoint, maxHeatSetpoint, min, max) => {
+    const { limits } = await start(name, { units, minHeatSetpoint, maxHeatSetpoint })
+
+    expect(limits()).toEqual([min, max])
+  })
+
   it('turns off', async () => {
     const { read, sent, write } = await start(name)
 

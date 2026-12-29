@@ -125,7 +125,12 @@ export class Thermostats extends deviceBase {
       Service: accessory.getService(this.hap.Service.Thermostat) ?? this.accessory.addService(this.hap.Service.Thermostat) as Service,
       TargetTemperature: accessory.context.TargetTemperature ?? 20,
       CurrentTemperature: accessory.context.CurrentTemperature ?? 20,
-      TemperatureDisplayUnits: accessory.context.TemperatureDisplayUnits,
+      // The temperature limits below need the unit, so it cannot wait for the first status
+      TemperatureDisplayUnits: device.units === undefined
+        ? accessory.context.TemperatureDisplayUnits
+        : device.units === 'Celsius'
+          ? this.hap.Characteristic.TemperatureDisplayUnits.CELSIUS
+          : this.hap.Characteristic.TemperatureDisplayUnits.FAHRENHEIT,
       TargetHeatingCoolingState: accessory.context.TargetHeatingCoolingState ?? this.hap.Characteristic.TargetHeatingCoolingState.AUTO,
       CurrentHeatingCoolingState: accessory.context.CurrentHeatingCoolingState ?? this.hap.Characteristic.CurrentHeatingCoolingState.OFF,
       CoolingThresholdTemperature: accessory.context.CoolingThresholdTemperature ?? 20,
