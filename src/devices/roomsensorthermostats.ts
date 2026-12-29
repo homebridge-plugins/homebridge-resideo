@@ -32,7 +32,7 @@ export class RoomSensorThermostat extends deviceBase {
     CurrentTemperature: CharacteristicValue
     TemperatureDisplayUnits: CharacteristicValue
     TargetHeatingCoolingState?: CharacteristicValue
-    CurrentHeatingCoolingState: CharacteristicValue
+    CurrentHeatingCoolingState?: CharacteristicValue
     CoolingThresholdTemperature: CharacteristicValue
     HeatingThresholdTemperature: CharacteristicValue
   }
@@ -93,8 +93,6 @@ export class RoomSensorThermostat extends deviceBase {
         : device.units === 'Celsius'
           ? this.hap.Characteristic.TemperatureDisplayUnits.CELSIUS
           : this.hap.Characteristic.TemperatureDisplayUnits.FAHRENHEIT,
-      TargetHeatingCoolingState: accessory.context.TargetHeatingCoolingState ?? this.hap.Characteristic.TargetHeatingCoolingState.AUTO,
-      CurrentHeatingCoolingState: accessory.context.CurrentHeatingCoolingState ?? this.hap.Characteristic.CurrentHeatingCoolingState.OFF,
       CoolingThresholdTemperature: accessory.context.CoolingThresholdTemperature ?? 20,
       HeatingThresholdTemperature: accessory.context.HeatingThresholdTemperature ?? 22,
     }
@@ -103,7 +101,6 @@ export class RoomSensorThermostat extends deviceBase {
     // Service Name
     this.Thermostat.Service
       .setCharacteristic(this.hap.Characteristic.Name, this.Thermostat.Name)
-      .setCharacteristic(this.hap.Characteristic.CurrentHeatingCoolingState, this.Thermostat.CurrentHeatingCoolingState)
       .getCharacteristic(this.hap.Characteristic.TemperatureDisplayUnits)
       .onGet(() => {
         this.Thermostat.TemperatureDisplayUnits = device.units === 'Celsius'
@@ -182,6 +179,12 @@ export class RoomSensorThermostat extends deviceBase {
       .onSet(this.setTargetHeatingCoolingState.bind(this))
 
     this.Thermostat.Service
+      .getCharacteristic(this.hap.Characteristic.CurrentHeatingCoolingState)
+      .onGet(() => {
+        return this.current(this.Thermostat.CurrentHeatingCoolingState)
+      })
+
+    this.Thermostat.Service
       .getCharacteristic(this.hap.Characteristic.HeatingThresholdTemperature)
       .onGet(() => {
         return this.current(this.Thermostat.HeatingThresholdTemperature)
@@ -240,11 +243,10 @@ export class RoomSensorThermostat extends deviceBase {
     } else {
       this.debugLog(`Thermostat: ${accessory.displayName} Humidity Sensor Service Not Added`)
     }
+    this.showListedStatus(() => this.parseStatus())
+
     // Initial Refresh
     this.refreshStatus()
-
-    // Retrieve initial values and updateHomekit
-    this.updateHomeKitCharacteristics()
 
     // Start an update interval
     this.track(interval(this.deviceRefreshRate * 1000)

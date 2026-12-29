@@ -39,7 +39,7 @@ export class Thermostats extends deviceBase {
     CurrentTemperature: CharacteristicValue
     TemperatureDisplayUnits: CharacteristicValue
     TargetHeatingCoolingState?: CharacteristicValue
-    CurrentHeatingCoolingState: CharacteristicValue
+    CurrentHeatingCoolingState?: CharacteristicValue
     CoolingThresholdTemperature: CharacteristicValue
     HeatingThresholdTemperature: CharacteristicValue
   }
@@ -131,8 +131,6 @@ export class Thermostats extends deviceBase {
         : device.units === 'Celsius'
           ? this.hap.Characteristic.TemperatureDisplayUnits.CELSIUS
           : this.hap.Characteristic.TemperatureDisplayUnits.FAHRENHEIT,
-      TargetHeatingCoolingState: accessory.context.TargetHeatingCoolingState ?? this.hap.Characteristic.TargetHeatingCoolingState.AUTO,
-      CurrentHeatingCoolingState: accessory.context.CurrentHeatingCoolingState ?? this.hap.Characteristic.CurrentHeatingCoolingState.OFF,
       CoolingThresholdTemperature: accessory.context.CoolingThresholdTemperature ?? 20,
       HeatingThresholdTemperature: accessory.context.HeatingThresholdTemperature ?? 22,
     }
@@ -141,7 +139,6 @@ export class Thermostats extends deviceBase {
     // Service Name
     this.Thermostat.Service
       .setCharacteristic(this.hap.Characteristic.Name, this.Thermostat.Name)
-      .setCharacteristic(this.hap.Characteristic.CurrentHeatingCoolingState, this.Thermostat.CurrentHeatingCoolingState)
       .getCharacteristic(this.hap.Characteristic.TemperatureDisplayUnits)
       .onGet(() => {
         this.Thermostat.TemperatureDisplayUnits = device.units === 'Celsius'
@@ -222,6 +219,12 @@ export class Thermostats extends deviceBase {
       .onSet(this.setTargetHeatingCoolingState.bind(this))
 
     this.Thermostat.Service
+      .getCharacteristic(this.hap.Characteristic.CurrentHeatingCoolingState)
+      .onGet(() => {
+        return this.current(this.Thermostat.CurrentHeatingCoolingState)
+      })
+
+    this.Thermostat.Service
       .getCharacteristic(this.hap.Characteristic.HeatingThresholdTemperature)
       .onGet(() => {
         return this.current(this.Thermostat.HeatingThresholdTemperature)
@@ -265,6 +268,9 @@ export class Thermostats extends deviceBase {
         TargetFanState: accessory.context.TargetFanState ?? this.hap.Characteristic.TargetFanState.MANUAL,
       }
       accessory.context.Fan = this.Fan as object
+      if (device.settings.fan.changeableValues?.mode) {
+        this.fanStatus = { changeableValues: device.settings.fan.changeableValues }
+      }
 
       // Initialize Fan Characteristic
       this.Fan.Service
@@ -360,6 +366,8 @@ export class Thermostats extends deviceBase {
         accessory.removeService(existingStatefulService)
       }
     }
+
+    this.showListedStatus(() => this.parseStatus())
 
     // Intial Refresh
     this.refreshStatus()

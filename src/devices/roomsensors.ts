@@ -194,11 +194,10 @@ export class RoomSensors extends deviceBase {
         })
     }
 
+    this.showListedStatus(() => this.parseStatus())
+
     // Intial Refresh
     this.refreshStatus()
-
-    // Retrieve initial values and updateHomekit
-    this.updateHomeKitCharacteristics()
 
     // Start an update interval
     this.track(interval(this.deviceRefreshRate * 1000)
