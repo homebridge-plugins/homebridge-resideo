@@ -131,6 +131,7 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
 
     this.api.on('didFinishLaunching', async () => {
       this.debugLog('Executed didFinishLaunching callback')
+      await this.holdRestoredMatterAccessories()
       await this.findDevices()
     })
   }
@@ -177,6 +178,9 @@ export class ResideoPlatform implements DynamicPlatformPlugin {
     this.debugLog(`Loading Matter accessory from cache: ${accessory.displayName}`)
     this.matterAccessories.set(accessory.UUID, accessory)
   }
+
+  /** Only for the platform that uses them */
+  protected async holdRestoredMatterAccessories(): Promise<void> {}
 
   /**
    * Devices use HomeKit here, so a Matter accessory is left over from before a

@@ -45,6 +45,23 @@ export class ResideoMatterPlatform extends ResideoPlatform {
     })
   }
 
+  /**
+   * Say that a restored accessory cannot be reached until its device is found.
+   * Homebridge shows it with the values of the last run, so a leak detector would
+   * keep saying there is no leak for as long as Resideo cannot be reached.
+   */
+  protected override async holdRestoredMatterAccessories(): Promise<void> {
+    await Promise.all([
+      ...this.matterAccessories.values(),
+    ].map(async ({ UUID, displayName }) => {
+      try {
+        await this.api.matter!.updateAccessoryState(UUID, 'bridgedDeviceBasicInformation', { reachable: false })
+      } catch (error) {
+        this.debugErrorLog(`Could not show ${displayName} as not reachable: ${reason(error)}`)
+      }
+    }))
+  }
+
   /** The cached Matter accessories are in use here, so they are not left over */
   protected override async removeLeftoverMatterAccessories(): Promise<void> {}
 

@@ -170,10 +170,12 @@ interface StartOptions {
   version?: boolean
   matterOn?: boolean
   refuse?: (accessory: MatterAccessory) => boolean
+  /** False to change something first, and then call `launch` */
+  launchNow?: boolean
 }
 
 /** Start the plugin with these devices in the Resideo account */
-async function start({ devices = [], options = {}, homeKit = [], owners = {}, matterCache = [], version = true, matterOn = true, refuse = () => false }: StartOptions) {
+async function start({ devices = [], options = {}, homeKit = [], owners = {}, matterCache = [], version = true, matterOn = true, refuse = () => false, launchNow = true }: StartOptions) {
   const manager = new AccessoryManager()
   const listeners: Record<string, (() => Promise<void> | void)[]> = {}
   const uuid = {
@@ -299,10 +301,16 @@ async function start({ devices = [], options = {}, homeKit = [], owners = {}, ma
     }
   }
 
-  for (const listener of listeners.didFinishLaunching) {
-    await listener()
+  const launch = async () => {
+    for (const listener of listeners.didFinishLaunching) {
+      await listener()
+    }
+  }
+  if (launchNow) {
+    await launch()
   }
   return {
+    launch,
     api,
     platform,
     log,
@@ -380,6 +388,34 @@ describe('leak detector', () => {
     get.mockImplementation(answer)
     await device.refresh()
     expect(reachable()).toBe(true)
+  })
+
+  it('cannot be reached after a restart, until Resideo has answered', async () => {
+    const first = await start({
+      devices: [leak],
+    })
+    await started(first.platform, id)
+    const reachable = () => stateOf(id, 'bridgedDeviceBasicInformation').reachable
+    expect(reachable()).toBe(true)
+
+    // Homebridge restores the accessory by itself, and always as reachable
+    live.get(id)._restoredFromCache = true
+    const { platform, get, launch } = await start({
+      devices: [leak],
+      matterCache: [id],
+      launchNow: false,
+    })
+    const answer = get.getMockImplementation()!
+    get.mockRejectedValue(new Error('connect ECONNREFUSED'))
+    const launched = launch()
+    await until(() => expect(reachable()).toBe(false))
+    await launched
+    expect(reachable()).toBe(false)
+
+    get.mockImplementation(answer)
+    await platform.findDevices()
+    await started(platform, id)
+    await until(() => expect(reachable()).toBe(true))
   })
 
   it('leaves out what is hidden in the settings', async () => {

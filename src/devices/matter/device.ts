@@ -183,6 +183,10 @@ export abstract class MatterDevice {
   async start(): Promise<void> {
     // A restored accessory has the state of the last run, not the one it was registered with
     await this.report()
+    // The platform shows a restored accessory as not reachable until this
+    await this.update({
+      bridgedDeviceBasicInformation: { reachable: true },
+    })
     this.pollTimer = setInterval(() => this.refresh(), this.refreshMs)
   }
 
