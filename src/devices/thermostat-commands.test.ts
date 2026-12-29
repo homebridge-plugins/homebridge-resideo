@@ -52,6 +52,7 @@ const builders: Record<string, (platform: ResideoPlatform, accessory: any, devic
 }
 
 let device: Thermostats | RoomSensorThermostat
+const devices: typeof device[] = []
 
 /** A thermostat in HomeKit which is heating, and the requests it makes to Resideo */
 async function start(name: string, own: object = {}) {
@@ -81,40 +82,50 @@ async function start(name: string, own: object = {}) {
     version: '1.0.0',
     log,
     httpClient: { get, post },
-    getCurrentSensorData: async () => [],
+    getCurrentSensorData: async () => ({
+      [sensor.roomId]: { [sensor.accessoryId]: sensor },
+    }),
     refreshAccessToken: vi.fn(),
   } as unknown as ResideoPlatform
-  const accessory = new api.platformAccessory(name, api.hap.uuid.generate(name))
-  accessory.context.model = 'Test'
-  accessory.context.deviceID = 'LCC-1'
-  device = builders[name](platform, accessory, structuredClone(status))
-  await vi.advanceTimersByTimeAsync(0)
+  /** The same thermostat as another accessory */
+  const show = async (name: string) => {
+    const accessory = new api.platformAccessory(name, api.hap.uuid.generate(name))
+    accessory.context.model = 'Test'
+    accessory.context.deviceID = 'LCC-1'
+    device = builders[name](platform, accessory, structuredClone(status))
+    devices.push(device)
+    await vi.advanceTimersByTimeAsync(0)
 
-  const { Characteristic, Service } = api.hap
-  const characteristic = (which: 'mode' | 'target' | 'heat' | 'cool' | 'fan' | 'fanAuto') => accessory.getService(which.startsWith('fan')
-    ? Service.Fanv2
-    : Service.Thermostat)!.getCharacteristic({
-    mode: Characteristic.TargetHeatingCoolingState,
-    target: Characteristic.TargetTemperature,
-    heat: Characteristic.HeatingThresholdTemperature,
-    cool: Characteristic.CoolingThresholdTemperature,
-    fan: Characteristic.Active,
-    fanAuto: Characteristic.TargetFanState,
-  }[which])
+    const { Characteristic, Service } = api.hap
+    const characteristic = (which: 'mode' | 'target' | 'heat' | 'cool' | 'fan' | 'fanAuto') => accessory.getService(which.startsWith('fan')
+      ? Service.Fanv2
+      : Service.Thermostat)!.getCharacteristic({
+      mode: Characteristic.TargetHeatingCoolingState,
+      target: Characteristic.TargetTemperature,
+      heat: Characteristic.HeatingThresholdTemperature,
+      cool: Characteristic.CoolingThresholdTemperature,
+      fan: Characteristic.Active,
+      fanAuto: Characteristic.TargetFanState,
+    }[which])
+    return {
+      limits: () => {
+        const { minValue, maxValue } = characteristic('target').props
+        return [minValue, maxValue]
+      },
+      read: async (which: Parameters<typeof characteristic>[0]) => await characteristic(which).handleGetRequest(),
+      /** What HomeKit gets back for a command: nothing, or an error code */
+      write: (which: Parameters<typeof characteristic>[0], value: number) =>
+        characteristic(which).handleSetRequest(value).then(() => 'done', (error: number) => error),
+    }
+  }
   return {
     status,
     get,
     post,
     log,
-    limits: () => {
-      const { minValue, maxValue } = characteristic('target').props
-      return [minValue, maxValue]
-    },
     sent: () => post.mock.calls.map(([, payload]) => payload),
-    read: async (which: Parameters<typeof characteristic>[0]) => await characteristic(which).handleGetRequest(),
-    /** What HomeKit gets back for a command: nothing, or an error code */
-    write: (which: Parameters<typeof characteristic>[0], value: number) =>
-      characteristic(which).handleSetRequest(value).then(() => 'done', (error: number) => error),
+    show,
+    ...await show(name),
   }
 }
 
@@ -125,7 +136,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  device.shutdown()
+  devices.splice(0).forEach(started => started.shutdown())
   vi.useRealTimers()
 })
 
@@ -137,6 +148,113 @@ describe.each(Object.keys(builders))('a %s in HomeKit', (name) => {
     const { limits } = await start(name, { units, minHeatSetpoint, maxHeatSetpoint })
 
     expect(limits()).toEqual([min, max])
+  })
+
+  it.each([
+    [
+      'target',
+      22,
+      { mode: 'Off' },
+    ],
+    [
+      'heat',
+      22,
+      { mode: 'Off', heatSetpoint: 22 },
+    ],
+    [
+      'cool',
+      27,
+      { mode: 'Off', coolSetpoint: 27 },
+    ],
+  ] as const)('stays off when somebody turned it off on the wall before a change of the %s temperature', async (which, value, payload) => {
+    const { read, sent, status, write } = await start(name)
+    status.changeableValues.mode = 'Off'
+
+    const answer = write(which, value)
+    await seconds(1)
+
+    expect(await answer).toBe('done')
+    expect(sent()).toEqual([
+      expect.objectContaining(payload),
+    ])
+    expect(await read('mode')).toBe(OFF)
+  })
+
+  it.each([
+    [
+      'cannot be reached',
+      () => Promise.reject(new Error('connect ECONNREFUSED')),
+    ],
+    [
+      'does not give the mode',
+      async () => ({ data: {} }),
+    ],
+  ])('sends no temperature, and says so, when Resideo %s', async (_, answers) => {
+    const { get, post, read, write } = await start(name)
+    get.mockImplementation(answers as any)
+
+    const answer = write('target', 22)
+    await seconds(1)
+
+    expect(await answer).toBe(NO_RESPONSE)
+    expect(post).not.toHaveBeenCalled()
+    expect(await read('target')).toBe(20)
+  })
+
+  it('asks for the mode once for temperatures which change together, and not for a mode', async () => {
+    const { get, sent, write } = await start(name)
+    get.mockClear()
+
+    void write('heat', 19)
+    void write('cool', 26)
+    await seconds(1)
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(sent()).toHaveLength(1)
+
+    await seconds(60)
+    get.mockClear()
+    void write('mode', OFF)
+    await seconds(1)
+    expect(get).not.toHaveBeenCalled()
+    expect(sent()).toHaveLength(2)
+  })
+
+  it('stays off when the temperature changes while Resideo still gives the mode from before', async () => {
+    const { sent, write } = await start(name)
+
+    void write('mode', OFF)
+    await seconds(1)
+    // The status still says heat
+    void write('target', 22)
+    await seconds(1)
+
+    expect(sent().map(({ mode }) => mode)).toEqual(['Off', 'Off'])
+  })
+
+  it('turns on in a scene with the mode it seems to have, when somebody turned it off on the wall', async () => {
+    const { sent, status, write } = await start(name)
+    status.changeableValues.mode = 'Off'
+
+    void write('mode', HEAT)
+    void write('target', 22)
+    await seconds(1)
+
+    expect(sent()).toEqual([
+      expect.objectContaining({ mode: 'Heat', heatSetpoint: 22 }),
+    ])
+  })
+
+  it('sends nothing for the mode it has, also with a later temperature', async () => {
+    const { sent, status, write } = await start(name)
+
+    expect(await write('mode', HEAT)).toBe('done')
+    await seconds(60)
+    expect(sent()).toEqual([])
+
+    status.changeableValues.mode = 'Off'
+    void write('target', 22)
+    await seconds(1)
+    expect(sent().map(({ mode }) => mode)).toEqual(['Off'])
   })
 
   it('turns off', async () => {
@@ -518,5 +636,37 @@ describe('the fan of a thermostat in HomeKit', () => {
 
     expect(await answer).toBe(NO_RESPONSE)
     expect(await read(which)).toBe(old)
+  })
+})
+
+describe('a thermostat and one of its rooms in HomeKit', () => {
+  it.each([
+    ['thermostat', 'room sensor thermostat'],
+    ['room sensor thermostat', 'thermostat'],
+  ])('stay off when the %s is turned off and the temperature of the %s changes', async (first, second) => {
+    const { post, sent, show, write } = await start(first)
+    const other = await show(second)
+    // Resideo needs longer for this one, and still says heat after it
+    post.mockImplementationOnce(() => new Promise(resolve => setTimeout(resolve, 2000, { data: {} })))
+
+    void write('mode', OFF)
+    void other.write('target', 22)
+    await seconds(5)
+
+    expect(sent().map(({ mode }) => mode)).toEqual(['Off', 'Off'])
+    expect(await other.read('mode')).toBe(OFF)
+  })
+
+  it('ask for the mode once for temperatures of the same scene', async () => {
+    const { get, sent, show, write } = await start('thermostat')
+    const other = await show('room sensor thermostat')
+    get.mockClear()
+
+    void write('target', 22)
+    void other.write('target', 22)
+    await seconds(1)
+
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(sent()).toHaveLength(2)
   })
 })

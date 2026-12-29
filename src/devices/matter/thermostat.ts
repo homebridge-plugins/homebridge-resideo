@@ -6,11 +6,13 @@ import type { MatterAccessoryPart } from 'homebridge'
 
 import type { ResideoPlatform } from '../../Platform.HAP.js'
 import type { fanStatus, location, ResideoFanMode, roomPriorityStatus, sensorAccessory, T9groups } from '../../settings.js'
+import type { CurrentMode } from '../shared-thermostat.js'
 import type { ClusterStates, Device, MatterDeviceOptions, Part } from './device.js'
 import type { ThermostatChange } from './thermostat-values.js'
 
 import { DeviceURL } from '../../settings.js'
 import { toMatterTemperature } from '../../utils.js'
+import { sharedThermostat, withCurrentMode } from '../shared-thermostat.js'
 import { MatterDevice, reason } from './device.js'
 import { thermostatFeatures, thermostatLimits, thermostatPayload, thermostatSetpoints } from './thermostat-values.js'
 
@@ -275,6 +277,23 @@ export class MatterThermostat extends MatterDevice {
   private async sendThermostatChange(change: Partial<ThermostatChange>): Promise<void> {
     if (change.mode) {
       await this.setRoomPriority()
+    }
+    // The request for this model has no mode in it, see thermostatPayload
+    if (this.device.deviceModel === 'Unknown') {
+      await this.postThermostatChange(change)
+      return
+    }
+    await sharedThermostat(this.platform, this.device.deviceID).change(change.mode, async () => {
+      const { data } = await this.platform.httpClient.get<Device>(`${DeviceURL}/thermostats/${this.device.deviceID}`, {
+        params: { locationId: this.location.locationID },
+      })
+      return data
+    }, current => this.postThermostatChange(change, current))
+  }
+
+  private async postThermostatChange(change: Partial<ThermostatChange>, current?: CurrentMode): Promise<void> {
+    if (current) {
+      this.device = withCurrentMode(this.device, current)
     }
     const payload = thermostatPayload(this.device, change)
     this.logInfo(`sending ${JSON.stringify(payload)} to Resideo`)

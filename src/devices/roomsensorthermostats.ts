@@ -7,6 +7,7 @@ import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge
 import type { ResideoPlatform } from '../Platform.HAP.js'
 import type { accessoryValue, devicesConfig, location, payload, resideoDevice, sensorAccessory, T9groups } from '../settings.js'
 import type { CommandQueue } from './matter/command-queue.js'
+import type { CurrentMode } from './shared-thermostat.js'
 import type { ThermostatValues } from './thermostat-change.js'
 
 // import { request } from 'undici';
@@ -16,6 +17,7 @@ import { debounceTime, skipWhile, take, tap } from 'rxjs/operators'
 import { DeviceURL } from '../settings.js'
 import { HomeKitModes, ResideoModes, toCelsiusWithOverride, toFahrenheit } from '../utils.js'
 import { deviceBase } from './device.js'
+import { sharedThermostat, withCurrentMode } from './shared-thermostat.js'
 import { shownMode, withChange } from './thermostat-change.js'
 
 /**
@@ -512,9 +514,28 @@ export class RoomSensorThermostat extends deviceBase {
   }
 
   /**
-   * Pushes the requested changes to the Resideo API, and shows them once it has them
+   * Pushes the requested changes to the Resideo API, with the mode the thermostat has now
    */
   private async pushChanges(wanted: Partial<ThermostatValues>): Promise<void> {
+    const mode = wanted.TargetHeatingCoolingState === undefined
+      ? undefined
+      : await this.ResideoMode(wanted.TargetHeatingCoolingState)
+    await sharedThermostat(this.platform, this.device.deviceID).change(mode, async () => {
+      const { data } = await this.platform.httpClient.get<resideoDevice>(`${DeviceURL}/thermostats/${this.device.deviceID}`, {
+        params: { locationId: this.location.locationID },
+      })
+      return data
+    }, current => this.sendChanges(wanted, current))
+  }
+
+  /**
+   * Sends the changes, and shows them once Resideo has them
+   */
+  private async sendChanges(wanted: Partial<ThermostatValues>, current?: CurrentMode): Promise<void> {
+    if (current) {
+      this.device = withCurrentMode(this.device, current)
+      this.Thermostat.TargetHeatingCoolingState = shownMode(this.device)
+    }
     const next = withChange(this.Thermostat, wanted)
     const payload = {
       mode: await this.ResideoMode(wanted.TargetHeatingCoolingState),
@@ -685,6 +706,9 @@ export class RoomSensorThermostat extends deviceBase {
     }
     if (this.needsSending(value)) {
       await this.request(this.thermostatChanges, { TargetHeatingCoolingState: value })
+    } else {
+      // A temperature of the same scene goes with this mode
+      this.thermostatChanges.addToNext({ TargetHeatingCoolingState: value })
     }
   }
 

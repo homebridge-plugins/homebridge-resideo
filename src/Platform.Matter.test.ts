@@ -607,6 +607,39 @@ describe('thermostat', () => {
     await until(() => expect(state()).toMatchObject({ systemMode: 1, occupiedHeatingSetpoint: 2111, occupiedCoolingSetpoint: 2500 }))
   })
 
+  it('stays off when somebody turned it off on the wall before a change of the temperature', async () => {
+    const device = structuredClone(thermostat)
+    const { platform, sent } = await start({
+      devices: [device],
+    })
+    await started(platform, id)
+    // From here on the plugin has its own copy of the device
+    await platform.matterDevices.get(id).refresh()
+    device.changeableValues = { ...device.changeableValues, mode: 'Off' }
+
+    await write(id, 'thermostat', {
+      thermostat: { occupiedHeatingSetpoint: 2111 },
+    })
+
+    await until(() => expect(sent()[0]?.[1]).toMatchObject({ mode: 'Off', heatSetpoint: 70 }))
+    await until(() => expect(state().systemMode).toBe(0))
+  })
+
+  it('sends no temperature when Resideo does not give the mode', async () => {
+    const { platform, get, sent } = await start({
+      devices: [thermostat],
+    })
+    await started(platform, id)
+    get.mockRejectedValue(new Error('connect ECONNREFUSED'))
+
+    await write(id, 'thermostat', {
+      thermostat: { occupiedHeatingSetpoint: 2200 },
+    })
+
+    await until(() => expect(state().occupiedHeatingSetpoint).toBe(2000))
+    expect(sent()).toEqual([])
+  })
+
   it('puts the old temperature back when Resideo refuses the new one', async () => {
     const { platform, post } = await start({
       devices: [thermostat],

@@ -76,6 +76,7 @@ let device: deviceBase
 async function start(build: Build) {
   const api = new HomebridgeAPI()
   const silence = () => new Promise<never>(() => {})
+  const get = vi.fn<() => Promise<unknown>>(silence)
   const post = vi.fn<(url: string, payload: unknown) => Promise<unknown>>(async () => ({ data: {} }))
   const accessory = new api.platformAccessory('Test', api.hap.uuid.generate('test'))
   accessory.context.model = 'Test'
@@ -86,7 +87,7 @@ async function start(build: Build) {
     platformLogging: 'none',
     version: '1.0.0',
     log: {},
-    httpClient: { get: silence, post },
+    httpClient: { get, post },
     getCurrentSensorData: silence,
     refreshAccessToken: vi.fn(),
   } as unknown as ResideoPlatform, accessory)
@@ -95,6 +96,7 @@ async function start(build: Build) {
     .getService((api.hap.Service as any)[service])!
     .getCharacteristic((api.hap.Characteristic as any)[name])
   return {
+    get,
     post,
     read: (service: string, name: string) => find(service, name).handleGetRequest().catch((error: number) => error),
     write: async (service: string, name: string, value: number) => {
@@ -128,9 +130,15 @@ describe.each([
   })
 
   it('stays off when only the temperature is changed', async () => {
-    const { post, write } = await start(build({
+    const { get, post, write } = await start(build({
       changeableValues: { mode: 'Off', heatSetpoint: 18, coolSetpoint: 26 },
     }))
+    // Only the mode, so the temperatures below are from the list
+    get.mockResolvedValue({
+      data: {
+        changeableValues: { mode: 'Off' },
+      },
+    })
 
     await write('Thermostat', 'HeatingThresholdTemperature', 19)
 

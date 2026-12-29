@@ -8,10 +8,8 @@ import type { ResideoPlatform } from '../../Platform.HAP.js'
 import type { devicesConfig, location, resideoDevice } from '../../settings.js'
 
 import { formatFirmwareVersion, MAX_FAILED_POLLS, safeTimerMs } from '../../utils.js'
+import { SETTLE_MS } from '../shared-thermostat.js'
 import { CommandQueue } from './command-queue.js'
-
-/** How long Resideo can take to show a change in the status it returns */
-const SETTLE_MS = 15000
 
 /** Matter refuses a name longer than this */
 const MAX_NAME_LENGTH = 32

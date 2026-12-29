@@ -48,6 +48,17 @@ export class CommandQueue<Wanted extends object> {
     })
   }
 
+  /** Goes along with a change which is made at the same time, but is no reason to send one */
+  addToNext(change: Partial<Wanted>): void {
+    Object.assign(this.wanted, change)
+    if (this.waiters.length === 0) {
+      clearTimeout(this.timer)
+      this.timer = setTimeout(() => {
+        this.wanted = {}
+      }, safeTimerMs(this.delayMs))
+    }
+  }
+
   stop(): void {
     clearTimeout(this.timer)
     this.waiters.splice(0).forEach(waiter => waiter.reject(new Error('The plugin is shutting down')))
