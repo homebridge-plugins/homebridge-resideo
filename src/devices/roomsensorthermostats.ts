@@ -15,7 +15,7 @@ import { interval, Subject } from 'rxjs'
 import { debounceTime, skipWhile, take, tap } from 'rxjs/operators'
 
 import { DeviceURL } from '../settings.js'
-import { HomeKitModes, ResideoModes, toCelsiusWithOverride, toFahrenheit } from '../utils.js'
+import { HomeKitModes, ResideoModes, toCelsiusWithOverride, toFahrenheitWithOverride } from '../utils.js'
 import { deviceBase } from './device.js'
 import { sharedThermostat, withCurrentMode } from './shared-thermostat.js'
 import { shownMode, withChange } from './thermostat-change.js'
@@ -530,6 +530,11 @@ export class RoomSensorThermostat extends deviceBase {
     }, current => this.sendChanges(wanted, current))
   }
 
+  /** A temperature of HomeKit in the unit that Resideo wants for this thermostat */
+  private toResideo(value: unknown): number {
+    return toFahrenheitWithOverride(Number(value), Number(this.Thermostat.TemperatureDisplayUnits), this.platform.config.options?.convertUnits)
+  }
+
   /**
    * Sends the changes, and shows them once Resideo has them
    */
@@ -548,24 +553,24 @@ export class RoomSensorThermostat extends deviceBase {
     // Set the heat and cool set point value based on the selected mode
     switch (next.TargetHeatingCoolingState) {
       case this.hap.Characteristic.TargetHeatingCoolingState.HEAT:
-        payload.heatSetpoint = toFahrenheit(Number(next.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-        payload.coolSetpoint = toFahrenheit(Number(next.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-        this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (HEAT): ${next.TargetHeatingCoolingState}, TargetTemperature: ${toFahrenheit(Number(next.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} heatSetpoint, CoolingThresholdTemperature: ${toFahrenheit(Number(next.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} coolSetpoint`)
+        payload.heatSetpoint = this.toResideo(next.TargetTemperature)
+        payload.coolSetpoint = this.toResideo(next.CoolingThresholdTemperature)
+        this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (HEAT): ${next.TargetHeatingCoolingState}, TargetTemperature: ${this.toResideo(next.TargetTemperature)} heatSetpoint, CoolingThresholdTemperature: ${this.toResideo(next.CoolingThresholdTemperature)} coolSetpoint`)
         break
       case this.hap.Characteristic.TargetHeatingCoolingState.COOL:
-        payload.coolSetpoint = toFahrenheit(Number(next.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-        payload.heatSetpoint = toFahrenheit(Number(next.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-        this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (COOL): ${next.TargetHeatingCoolingState}, TargetTemperature: ${toFahrenheit(Number(next.TargetTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} coolSetpoint, CoolingThresholdTemperature: ${toFahrenheit(Number(next.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} heatSetpoint`)
+        payload.coolSetpoint = this.toResideo(next.TargetTemperature)
+        payload.heatSetpoint = this.toResideo(next.HeatingThresholdTemperature)
+        this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (COOL): ${next.TargetHeatingCoolingState}, TargetTemperature: ${this.toResideo(next.TargetTemperature)} coolSetpoint, CoolingThresholdTemperature: ${this.toResideo(next.HeatingThresholdTemperature)} heatSetpoint`)
         break
       case this.hap.Characteristic.TargetHeatingCoolingState.AUTO:
-        payload.coolSetpoint = toFahrenheit(Number(next.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-        payload.heatSetpoint = toFahrenheit(Number(next.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-        this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (AUTO): ${next.TargetHeatingCoolingState}, CoolingThresholdTemperature: ${toFahrenheit(Number(next.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} coolSetpoint, HeatingThresholdTemperature: ${toFahrenheit(Number(next.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} heatSetpoint`)
+        payload.coolSetpoint = this.toResideo(next.CoolingThresholdTemperature)
+        payload.heatSetpoint = this.toResideo(next.HeatingThresholdTemperature)
+        this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (AUTO): ${next.TargetHeatingCoolingState}, CoolingThresholdTemperature: ${this.toResideo(next.CoolingThresholdTemperature)} coolSetpoint, HeatingThresholdTemperature: ${this.toResideo(next.HeatingThresholdTemperature)} heatSetpoint`)
         break
       default:
-        payload.coolSetpoint = toFahrenheit(Number(next.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-        payload.heatSetpoint = toFahrenheit(Number(next.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))
-        this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (OFF): ${next.TargetHeatingCoolingState}, CoolingThresholdTemperature: ${toFahrenheit(Number(next.CoolingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} coolSetpoint, HeatingThresholdTemperature: ${toFahrenheit(Number(next.HeatingThresholdTemperature), Number(this.Thermostat.TemperatureDisplayUnits))} heatSetpoint`)
+        payload.coolSetpoint = this.toResideo(next.CoolingThresholdTemperature)
+        payload.heatSetpoint = this.toResideo(next.HeatingThresholdTemperature)
+        this.debugLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} TargetHeatingCoolingState (OFF): ${next.TargetHeatingCoolingState}, CoolingThresholdTemperature: ${this.toResideo(next.CoolingThresholdTemperature)} coolSetpoint, HeatingThresholdTemperature: ${this.toResideo(next.HeatingThresholdTemperature)} heatSetpoint`)
     }
     this.successLog(`${this.sensorAccessory?.accessoryAttribute.type} ${this.device.deviceClass} ${this.accessory.displayName} set request (${JSON.stringify(payload)}) to Resideo API.`)
 

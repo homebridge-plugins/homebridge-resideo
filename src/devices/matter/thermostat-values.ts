@@ -5,7 +5,7 @@
 import type { ConvertUnitsOption, payload, resideoDevice } from '../../settings.js'
 import type { Device } from './device.js'
 
-import { toFahrenheit, toMatterTemperature } from '../../utils.js'
+import { toFahrenheit, toMatterTemperature, unitNameWithOverride } from '../../utils.js'
 
 /** Matter's own limits, for a thermostat that does not say what its limits are */
 const DEFAULT_LIMITS = {
@@ -125,7 +125,7 @@ export function thermostatSetpoints(device: Device, limits: Limits, auto: boolea
  * The request that makes the change, with the same rules per model as the
  * HomeKit version. What did not change is sent back as Resideo gave it.
  */
-export function thermostatPayload(device: Device, change: Partial<ThermostatChange>): payload {
+export function thermostatPayload(device: Device, change: Partial<ThermostatChange>, convertUnits?: ConvertUnitsOption): payload {
   const { deviceModel, changeableValues } = device
   const unit = temperatureUnit(device)
   const toResideo = (value: number | undefined, current: number | undefined) => {
@@ -133,8 +133,8 @@ export function thermostatPayload(device: Device, change: Partial<ThermostatChan
       return current
     }
     // Resideo takes whole degrees Fahrenheit, or half degrees Celsius
-    return unit === 1
-      ? toFahrenheit(value / 100, unit)
+    return convertUnits === 'fahrenheit' || (convertUnits !== 'celsius' && unit === 1)
+      ? toFahrenheit(value / 100, 1)
       : Math.round(value / 50) / 2
   }
   const mode = change.mode ?? changeableValues?.mode
@@ -148,7 +148,7 @@ export function thermostatPayload(device: Device, change: Partial<ThermostatChan
       thermostatSetpoint: mode === 'Heat'
         ? heatSetpoint
         : coolSetpoint,
-      unit: device.units,
+      unit: unitNameWithOverride(device.units, convertUnits),
     }
   }
 

@@ -19,6 +19,7 @@
 - fix: do not turn a thermostat back on when only its temperature changes
 - fix: never keep no leak when resideo does not say if there is a leak, also in matter
 - fix: show no response for a sensor without readings, and not a made-up 20 degrees and 50% humidity
+- fix: also use the temperature unit override for the temperatures which are sent to resideo
 
 ## v3.3.2 (2026-12-29)
 

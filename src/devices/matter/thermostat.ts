@@ -297,7 +297,7 @@ export class MatterThermostat extends MatterDevice {
     if (current) {
       this.device = withCurrentMode(this.device, current)
     }
-    const payload = thermostatPayload(this.device, change)
+    const payload = thermostatPayload(this.device, change, this.convertUnits)
     this.logInfo(`sending ${JSON.stringify(payload)} to Resideo`)
     await this.platform.httpClient.post(`${DeviceURL}/thermostats/${this.device.deviceID}`, payload, {
       params: { locationId: this.location.locationID },

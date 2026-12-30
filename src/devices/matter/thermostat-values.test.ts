@@ -151,6 +151,14 @@ describe('thermostatPayload', () => {
     expect(thermostatPayload(device(celsius), { heat: 2130 })).toMatchObject({ heatSetpoint: 21.5, coolSetpoint: 24.5 })
   })
 
+  it('sends the unit that the settings force, whatever the thermostat says', () => {
+    expect(thermostatPayload(device(celsius), { heat: 2111 }, 'fahrenheit')).toMatchObject({ heatSetpoint: 70 })
+    expect(thermostatPayload(device(), { heat: 2130 }, 'celsius')).toMatchObject({ heatSetpoint: 21.5 })
+    expect(thermostatPayload(device(), { heat: 2111 }, 'auto')).toMatchObject({ heatSetpoint: 70 })
+    expect(thermostatPayload(device({ ...celsius, deviceModel: 'Unknown' }), { heat: 2111 }, 'fahrenheit'))
+      .toMatchObject({ thermostatSetpoint: 70, unit: 'Fahrenheit' })
+  })
+
   it('uses the hold from the settings', () => {
     expect(thermostatPayload(device({
       thermostat: { thermostatSetpointStatus: 'TemporaryHold' },

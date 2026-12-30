@@ -76,6 +76,30 @@ export function toFahrenheit(value: number, unit: number): number {
   return Math.round((value * 9) / 5 + 32)
 }
 
+/** The way back from toCelsiusWithOverride, for what is sent to Resideo */
+export function toFahrenheitWithOverride(value: number, unit: number, convertUnits?: ConvertUnitsOption): number {
+  if (convertUnits === 'fahrenheit') {
+    return toFahrenheit(value, 1)
+  }
+
+  if (convertUnits === 'celsius') {
+    return toFahrenheit(value, 0)
+  }
+
+  return toFahrenheit(value, unit)
+}
+
+/** The name of the unit that goes with a temperature from toFahrenheitWithOverride */
+export function unitNameWithOverride(units: string | undefined, convertUnits?: ConvertUnitsOption): string | undefined {
+  switch (convertUnits) {
+    case 'fahrenheit':
+      return 'Fahrenheit'
+    case 'celsius':
+      return 'Celsius'
+  }
+  return units
+}
+
 /**
  * A temperature as Matter wants it, in hundredths of a degree Celsius. Not
  * rounded to half degrees like the HomeKit one, as that can bring the heating

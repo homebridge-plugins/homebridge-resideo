@@ -55,7 +55,7 @@ let device: Thermostats | RoomSensorThermostat
 const devices: typeof device[] = []
 
 /** A thermostat in HomeKit which is heating, and the requests it makes to Resideo */
-async function start(name: string, own: object = {}) {
+async function start(name: string, own: object = {}, options: object = {}) {
   const api = new HomebridgeAPI()
   /** What Resideo has */
   const status = {
@@ -77,7 +77,7 @@ async function start(name: string, own: object = {}) {
   }
   const platform = {
     api,
-    config: { options: {} },
+    config: { options },
     platformLogging: 'standard',
     version: '1.0.0',
     log,
@@ -307,6 +307,40 @@ describe.each(Object.keys(builders))('a %s in HomeKit', (name) => {
 
     expect(await answer).toBe(NO_RESPONSE)
     expect(await read(which)).toBe(old)
+  })
+
+  it.each([
+    [
+      'fahrenheit',
+      'Celsius',
+      { minHeatSetpoint: 50, maxHeatSetpoint: 90 },
+      { heatSetpoint: 68, coolSetpoint: 77 },
+      { heatSetpoint: 72, coolSetpoint: 77 },
+    ],
+    [
+      'celsius',
+      'Fahrenheit',
+      { minHeatSetpoint: 5, maxHeatSetpoint: 35 },
+      { heatSetpoint: 20, coolSetpoint: 25 },
+      { heatSetpoint: 22, coolSetpoint: 25 },
+    ],
+  ])('reads and sends %s when the settings force it on a thermostat that says %s', async (convertUnits, units, limits, setpoints, payload) => {
+    const { read, sent, write } = await start(name, {
+      units,
+      ...limits,
+      changeableValues: {
+        ...heating.changeableValues,
+        ...setpoints,
+      },
+    }, { convertUnits })
+    expect(await read('target')).toBe(20)
+
+    void write('target', 22)
+    await seconds(1)
+
+    expect(sent()).toEqual([
+      expect.objectContaining(payload),
+    ])
   })
 
   it('sends the mode and the temperature of a scene together, in either order', async () => {
