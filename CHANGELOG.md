@@ -22,6 +22,7 @@
 - fix: also use the temperature unit override for the temperatures which are sent to resideo
 - feat(ui): use the shared settings page of the homebridge plugins
 - chore: remove ts-node, nodemon and typedoc, which nothing uses
+- ci: use the same release workflow as the other plugins
 
 ## v3.3.2 (2026-12-29)
 
