@@ -3,6 +3,7 @@
 ### Changed
 
 - chore(deps): update the antfu eslint config to v11
+- fix(ui): show the same logo on the settings page as in the readme
 
 ## v3.3.2 (2026-12-29)
 
