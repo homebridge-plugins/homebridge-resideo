@@ -4,6 +4,7 @@
 
 - chore(deps): update the antfu eslint config to v11
 - fix(ui): show the same logo on the settings page as in the readme
+- chore(github): let Dependabot check for updates once a month, with small updates together
 
 ## v3.3.2 (2026-12-29)
 
