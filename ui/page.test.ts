@@ -64,8 +64,8 @@ describe('the settings page', () => {
 
 describe('the account', () => {
   it('sends the key and secret through Homebridge, and not in the address of the login', async () => {
-    const { page } = await open()
-    await page.find('#consumer-key').setValue('new&key')
+    const { box, page } = await open()
+    await box('Consumer Key').setValue('new&key')
     await page.find('form').trigger('submit')
 
     const address = openWindow.mock.calls[0][0]
@@ -80,8 +80,8 @@ describe('the account', () => {
   })
 
   it('asks for both values', async () => {
-    const { page, text } = await open()
-    await page.find('#consumer-secret').setValue('')
+    const { box, page, text } = await open()
+    await box('Consumer Secret').setValue('')
     await page.find('form').trigger('submit')
     expect(text()).toContain('Please enter both values')
     expect(openWindow).not.toHaveBeenCalled()
@@ -116,7 +116,7 @@ describe('the account', () => {
       },
     ])
     await click('Account')
-    expect(text()).toContain('Config saved, please close this window and restart Homebridge')
+    expect(text()).toContain('Your account is linked and saved. Please close this window and restart Homebridge.')
   })
 
   it('changes nothing when the login gives no tokens', async () => {
@@ -130,13 +130,13 @@ describe('the account', () => {
   })
 
   it('really takes the login out of the settings when it is unlinked', async () => {
-    const { click, host, page, text } = await open()
-    await click('Unlink Account →')
+    const { box, click, host, text } = await open()
+    await click('Unlink Account')
     expect(host.saved).toEqual([
       { platform: 'Resideo', ...sample.config, credentials: undefined },
     ])
     expect(host.saved[0]).not.toHaveProperty('credentials')
-    expect((page.find('#consumer-key').element as HTMLInputElement).value).toBe('')
+    expect(box('Consumer Key').element.value).toBe('')
     expect(text()).not.toContain('Unlink Account')
     expect(text()).toContain('Link Account →')
   })
@@ -185,7 +185,7 @@ describe('the devices', () => {
   it('hide with hide_device', async () => {
     const { choose, click, host } = await openDevices()
     await choose('Device', 'Bedroom Sensor')
-    await click('Hide this device from HomeKit')
+    await click('Hide this device from Apple Home')
     expect(host.save()[0].options.devices[1]).toEqual({
       deviceID: 'serial-1',
       configDeviceName: 'Bedroom Sensor',

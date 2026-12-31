@@ -14,24 +14,28 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <ol>
-    <li class="mb-3">
-      Login / create a <strong>developer</strong> account at <a href="https://developer.honeywellhome.com/user" target="_blank" rel="noreferrer noopener">https://developer.honeywellhome.com/user</a>.
-      <br>
-      <small class="text-muted">This is a separate account from the one you use in the Honeywell Home / Resideo app. It is only used to generate the key and secret below.</small>
+  <ol class="uk-steps">
+    <li>
+      Log in or create a <strong>developer</strong> account at
+      <a href="https://developer.honeywellhome.com/user" target="_blank" rel="noreferrer noopener">developer.honeywellhome.com/user</a>.
+      <p class="uk-hint">
+        This is a separate account from the one you use in the Honeywell Home / Resideo app. It is only used to make the key and secret below.
+      </p>
     </li>
-    <li class="mb-3">
+    <li>
       Click <strong>Create New App</strong>.
     </li>
-    <li class="mb-3">
-      Give your application a name, and enter the 'Callback URL' exactly as it is displayed below.
-      <div class="input-group mt-3">
+    <li>
+      Give your application a name, and enter this <strong>Callback URL</strong> exactly as it is here:
+      <div class="input-group mt-2">
         <input type="text" class="form-control" readonly :value="callbackUrl" aria-label="Callback URL">
-        <button class="btn btn-primary m-0" type="button" @click="copy">
+        <button class="btn btn-primary" type="button" @click="copy">
           Copy
         </button>
       </div>
     </li>
-    <li>Enter the generated 'Consumer Key' and 'Consumer Secret' on the Account page.</li>
+    <li>
+      Enter the new <strong>Consumer Key</strong> and <strong>Consumer Secret</strong> in the Account tab.
+    </li>
   </ol>
 </template>

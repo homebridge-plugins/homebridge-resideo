@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Links the Resideo account. The plugin's own server.ts runs a small login server, and says when the login worked. */
-import { changeConfig, getHost, readConfig, request, saveConfig, showError } from '@bwp91/plugin-ui-kit'
+import { ButtonRow, changeConfig, FormField, getHost, NoticeBox, readConfig, request, saveConfig, showError, UiCard } from '@bwp91/plugin-ui-kit'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 import Steps from './Steps.vue'
@@ -110,39 +110,40 @@ onBeforeUnmount(() => host.removeEventListener('creds-received', onLogin))
 </script>
 
 <template>
-  <div v-if="isDone" class="alert alert-success">
-    Config saved, please close this window and restart Homebridge
-  </div>
-  <form v-else @submit.prevent="link">
-    <div v-if="isIncomplete" class="alert alert-warning" role="alert">
-      Please enter both values
-    </div>
-    <details v-if="!isLinked" class="mb-3">
-      <summary>How to get a key and secret</summary>
-      <Steps class="mt-3" />
-    </details>
-    <div class="mb-3">
-      <label for="consumer-key">Consumer Key <span class="text-danger">*</span></label>
-      <input id="consumer-key" v-model="consumerKey" type="text" class="form-control" autocomplete="off">
-    </div>
-    <div class="mb-3">
-      <label for="consumer-secret">Consumer Secret <span class="text-danger">*</span></label>
-      <input id="consumer-secret" v-model="consumerSecret" type="text" class="form-control" autocomplete="off">
-    </div>
-    <div class="alert alert-info">
-      <strong>Which account does the next window want?</strong>
-      <br>
-      Continuing opens a Honeywell/Resideo sign-in window. Sign in there with your <strong>Honeywell Home / Resideo app</strong> account &mdash; the same email and password you use in the phone app to see your thermostats. That is <em>not</em> the developer account you used above, and your browser may try to autofill the wrong one.
-      <br>
-      <small>If that account will not sign in even though the password is right, use <strong>Forgot password</strong> in that window and reset it &mdash; that has fixed it for others.</small>
-    </div>
-    <div class="text-center">
-      <button type="submit" class="btn btn-primary">
-        {{ isLinked ? 'Relink Account' : 'Link Account' }} &rarr;
-      </button>
-      <button v-if="isLinked" type="button" class="btn btn-danger ms-2" @click="unlink">
-        Unlink Account &rarr;
-      </button>
-    </div>
-  </form>
+  <NoticeBox v-if="isDone" kind="success">
+    Your account is linked and saved. Please close this window and restart Homebridge.
+  </NoticeBox>
+  <UiCard v-else title="Resideo Account">
+    <form @submit.prevent="link">
+      <NoticeBox v-if="isIncomplete" kind="warning">
+        Please enter both values.
+      </NoticeBox>
+      <details v-if="!isLinked" class="mb-3">
+        <summary>How to get a key and secret</summary>
+        <Steps class="mt-3" />
+      </details>
+      <FormField v-slot="{ id }" label="Consumer Key" required>
+        <input :id="id" v-model="consumerKey" type="text" class="form-control" autocomplete="off">
+      </FormField>
+      <FormField v-slot="{ id }" label="Consumer Secret" required>
+        <input :id="id" v-model="consumerSecret" type="text" class="form-control" autocomplete="off">
+      </FormField>
+      <NoticeBox kind="info">
+        <strong>Which account does the next window want?</strong>
+        <br>
+        Continuing opens a Honeywell/Resideo sign-in window. Sign in there with your <strong>Honeywell Home / Resideo app</strong> account &mdash; the same email and password you use in the phone app to see your thermostats. That is <em>not</em> the developer account you used above, and your browser may try to autofill the wrong one.
+        <p class="uk-hint mt-2">
+          If that account will not sign in even though the password is right, use <strong>Forgot password</strong> in that window and reset it &mdash; that has fixed it for others.
+        </p>
+      </NoticeBox>
+      <ButtonRow>
+        <button type="submit" class="btn btn-primary">
+          {{ isLinked ? 'Relink Account' : 'Link Account' }} &rarr;
+        </button>
+        <button v-if="isLinked" type="button" class="btn btn-danger" @click="unlink">
+          Unlink Account
+        </button>
+      </ButtonRow>
+    </form>
+  </UiCard>
 </template>

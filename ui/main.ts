@@ -1,4 +1,4 @@
-import { definePluginUi, deviceInfo, devicesTab, settingsTab, supportTab } from '@bwp91/plugin-ui-kit'
+import { definePluginUi, deviceFields, deviceInfo, devicesTab, settingsTab, supportTab } from '@bwp91/plugin-ui-kit'
 
 import logo from '../branding/Homebridge_x_Resideo.svg'
 import Account from './Account.vue'
@@ -9,7 +9,10 @@ export default definePluginUi({
   logo: { src: logo, width: '60%' },
   firstConfig: { name: 'Resideo' },
   intro: Intro,
+  introOpens: 'account',
+  opens: 'account',
   tabs: [
+    settingsTab(),
     {
       id: 'account',
       component: Account,
@@ -17,22 +20,12 @@ export default definePluginUi({
       keep: true,
       label: 'Account',
     },
-    settingsTab(),
     devicesTab({
-      fields: [
-        {
-          label: 'Device ID',
-          value: device => device.context.deviceID,
-        },
-        {
-          label: 'Model',
-          value: device => device.context.model ?? deviceInfo(device, 'Model'),
-        },
-        {
-          label: 'Firmware Version',
-          value: device => device.context.firmwareRevision,
-        },
-      ],
+      fields: deviceFields({
+        id: device => device.context.deviceID,
+        model: device => device.context.model ?? deviceInfo(device, 'Model'),
+        firmware: device => device.context.firmwareRevision,
+      }),
       config: {
         lists: ['options.devices'],
         idKey: 'deviceID',
