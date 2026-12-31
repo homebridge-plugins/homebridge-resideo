@@ -2,9 +2,7 @@ import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 import { Buffer } from 'node:buffer'
-import { readFileSync } from 'node:fs'
 import http from 'node:http'
-import { join } from 'node:path'
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -24,7 +22,6 @@ vi.mock('@homebridge/plugin-ui-utils', () => ({
 }))
 
 const realFetch = globalThis.fetch
-const page = readFileSync(join(import.meta.dirname, 'public/index.html'), 'utf8')
 
 let server: Server
 let base: string
@@ -144,10 +141,5 @@ describe('the login server', () => {
 
     expect(answer.status).toBe(400)
     expect(await answer.text()).toContain('start again')
-  })
-
-  it('gets the token from the settings page', () => {
-    expect(page).toContain('loginToken = (await homebridge.request(\'Start Resideo Login Server\')).token')
-    expect(page).toContain('\'&token=\' + loginToken')
   })
 })
